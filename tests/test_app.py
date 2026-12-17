@@ -229,5 +229,45 @@ class CMMSTest(unittest.TestCase):
         self.assertFalse(any(item["asset_id"] == asset_id for item in recommendations["recommendations"]))
 
 
+    def test_rule_based_risk_indicator_is_explainable_and_not_a_probability(self):
+        cookie, csrf = self.authenticate()
+        status, asset, _ = self.request(
+            "POST", "/api/assets",
+            {"asset_tag": "RISK-INDICATOR", "name": "ICU ventilator", "category": "Ventilator",
+             "department": "ICU", "risk_level": "high", "pm_interval_days": 30},
+            cookie, csrf,
+        )
+        self.assertEqual(status, 201)
+        asset_id = asset["id"]
+        with app.connect_db(self.db_path) as db:
+            db.execute("UPDATE assets SET last_maintenance_date='2020-01-01' WHERE id=?", (asset_id,))
+        status, order, _ = self.request(
+            "POST", "/api/work-orders",
+            {"asset_id": asset_id, "kind": "corrective", "description": "Unplanned repair"},
+            cookie, csrf,
+        )
+        self.assertEqual(status, 201)
+        status, result, _ = self.request("GET", f"/api/ai/risk?asset_id={asset_id}", cookie=cookie)
+        self.assertEqual(status, 200)
+        assessment = result["assessment"]
+        self.assertEqual(assessment["method_type"], "transparent_rule_based_heuristic")
+        self.assertFalse(assessment["is_failure_probability"])
+        self.assertTrue(assessment["advisory_only"])
+        self.assertEqual(assessment["risk_band"], "high")
+        self.assertTrue(any(factor["code"] == "pm_overdue" for factor in assessment["factors"]))
+        self.assertTrue(any(factor["code"] == "corrective_history" for factor in assessment["factors"]))
+        self.assertIn("not a clinical", result["scope"])
+
+    def test_rule_based_risk_endpoint_requires_authorized_role_and_valid_asset_id(self):
+        head_cookie, _ = self.authenticate("head", "department head password")
+        status, _, _ = self.request("GET", "/api/ai/risk?asset_id=1", cookie=head_cookie)
+        self.assertEqual(status, 403)
+        cookie, _ = self.authenticate()
+        status, _, _ = self.request("GET", "/api/ai/risk?asset_id=invalid", cookie=cookie)
+        self.assertEqual(status, 400)
+        status, _, _ = self.request("GET", "/api/ai/risk?asset_id=999999", cookie=cookie)
+        self.assertEqual(status, 404)
+
+
 if __name__ == "__main__":
     unittest.main()
