@@ -213,11 +213,18 @@ class CMMSTest(unittest.TestCase):
             cookie, csrf,
         )
         self.assertEqual(status, 400)
+        status, _, _ = self.request(
+            "PATCH", f"/api/work-orders/{order['id']}",
+            {"status": "completed", "downtime_minutes": 99},
+            cookie, csrf,
+        )
+        self.assertEqual(status, 400)
         with app.connect_db(self.db_path) as db:
             asset = db.execute("SELECT last_maintenance_date FROM assets WHERE id=?", (asset_id,)).fetchone()
-            order_state = db.execute("SELECT status FROM work_orders WHERE id=?", (order["id"],)).fetchone()
+            order_state = db.execute("SELECT status, downtime_minutes FROM work_orders WHERE id=?", (order["id"],)).fetchone()
         self.assertEqual(asset["last_maintenance_date"], date.today().isoformat())
         self.assertEqual(order_state["status"], "completed")
+        self.assertEqual(order_state["downtime_minutes"], 0)
         _, recommendations, _ = self.request("GET", "/api/recommendations", cookie=cookie)
         self.assertFalse(any(item["asset_id"] == asset_id for item in recommendations["recommendations"]))
 

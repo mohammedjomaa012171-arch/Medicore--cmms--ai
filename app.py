@@ -507,16 +507,12 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                         raise ValueError("Invalid work-order status")
                     downtime = self.integer(body, "downtime_minutes", minimum=0, default=0)
                     with connect_db(db_path) as db:
-                        order = db.execute("SELECT status, kind, asset_id, completed_at FROM work_orders WHERE id=?", (order_id,)).fetchone()
+                        order = db.execute("SELECT status, kind, asset_id FROM work_orders WHERE id=?", (order_id,)).fetchone()
                         if not order:
                             raise LookupError("Work order not found")
-                        if order["status"] == "completed" and status != "completed":
+                        if order["status"] == "completed":
                             raise ValueError("Completed work orders are final; create a follow-up order for further work")
-                        completed_at = (
-                            utc_now() if status == "completed" and order["status"] != "completed"
-                            else order["completed_at"] if status == "completed"
-                            else None
-                        )
+                        completed_at = utc_now() if status == "completed" else None
                         db.execute(
                             "UPDATE work_orders SET status=?, downtime_minutes=?, updated_at=?, completed_at=? WHERE id=?",
                             (status, downtime, utc_now(), completed_at, order_id),
