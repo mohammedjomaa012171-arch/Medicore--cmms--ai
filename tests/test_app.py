@@ -2,6 +2,7 @@ import json
 import tempfile
 import threading
 import unittest
+from datetime import date
 from http.client import HTTPConnection
 from pathlib import Path
 
@@ -206,6 +207,17 @@ class CMMSTest(unittest.TestCase):
             cookie, csrf,
         )
         self.assertEqual(status, 200)
+        status, _, _ = self.request(
+            "PATCH", f"/api/work-orders/{order['id']}",
+            {"status": "in_progress", "downtime_minutes": 0},
+            cookie, csrf,
+        )
+        self.assertEqual(status, 400)
+        with app.connect_db(self.db_path) as db:
+            asset = db.execute("SELECT last_maintenance_date FROM assets WHERE id=?", (asset_id,)).fetchone()
+            order_state = db.execute("SELECT status FROM work_orders WHERE id=?", (order["id"],)).fetchone()
+        self.assertEqual(asset["last_maintenance_date"], date.today().isoformat())
+        self.assertEqual(order_state["status"], "completed")
         _, recommendations, _ = self.request("GET", "/api/recommendations", cookie=cookie)
         self.assertFalse(any(item["asset_id"] == asset_id for item in recommendations["recommendations"]))
 

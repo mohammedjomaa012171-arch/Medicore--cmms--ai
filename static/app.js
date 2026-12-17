@@ -21,6 +21,8 @@ const text = {
     users: "Users & audit", new_user: "Create staff account", role: "Role", create_user: "Create account", audit_log: "Audit log",
     downtime_by_asset: "Downtime by equipment",
     action: "Action", entity: "Entity", id: "ID", utc: "UTC",
+    add_part_row: "Add another part", remove_part: "Remove",
+    invalid_part_quantity: "Choose a positive whole-number quantity for each selected part.",
     administrator: "Administrator", biomedical_engineer: "Biomedical engineer", technician: "Technician", department_head: "Department head",
     last_maintenance: "Last maintenance"
   },
@@ -46,6 +48,8 @@ const text = {
     users: "المستخدمون والتدقيق", new_user: "إنشاء حساب موظف", role: "الدور", create_user: "إنشاء حساب", audit_log: "سجل التدقيق",
     downtime_by_asset: "التوقف حسب الجهاز",
     action: "الإجراء", entity: "الكيان", id: "المعرّف", utc: "التوقيت العالمي",
+    add_part_row: "إضافة قطعة أخرى", remove_part: "إزالة",
+    invalid_part_quantity: "أدخل كمية صحيحة موجبة لكل قطعة محددة.",
     administrator: "مسؤول النظام", biomedical_engineer: "مهندس أجهزة طبية", technician: "فني", department_head: "رئيس القسم",
     last_maintenance: "آخر صيانة"
   }
@@ -93,8 +97,12 @@ async function loadTab(tab = currentTab) {
   const view = $("#view");
   try {
     if (tab === "assets") {
-      const { assets } = await request("/api/assets");
-      const recommendations = await request("/api/recommendations");
+      const [assetResponse, recommendationResponse] = await Promise.all([
+        request("/api/assets"),
+        user.role === "department_head" ? Promise.resolve({ recommendations: [] }) : request("/api/recommendations")
+      ]);
+      const { assets } = assetResponse;
+      const { recommendations } = recommendationResponse;
       const assetForm = canWrite("assets") ? `<form id="asset-form" class="grid">${field("asset_tag", t("asset_tag"))}${field("name", t("equipment_name"))}${field("category", t("category"))}${field("department", t("department"))}
         ${field("manufacturer", t("manufacturer"), "text", false)}${field("model", t("model"), "text", false)}${field("serial_number", t("serial"), "text", false)}${field("location", t("location"), "text", false)}
         ${field("last_maintenance_date", t("last_maintenance"), "date", false)}${selectField("risk_level", t("risk"), [["low", t("low")], ["medium", t("medium")], ["high", t("high")]])}${field("pm_interval_days", t("pm_days"), "number")}
@@ -102,7 +110,7 @@ async function loadTab(tab = currentTab) {
       view.innerHTML = `<div class="section-heading"><h2>${t("assets")}</h2></div>
         ${assetForm}
         <h3>${t("equipment")}</h3>${table([t("tag"), t("equipment"), t("category"), t("department"), t("location"), t("risk")], assets.map((a) => [a.asset_tag, a.name, a.category, a.department, a.location, a.risk_level]))}
-        <h3>${t("next_pm")}</h3>${table([t("tag"), t("equipment"), t("due")], recommendations.recommendations.map((r) => [r.asset_tag, r.name, `${r.due_date} (${r.status})`]))}`;
+        ${user.role === "department_head" ? "" : `<h3>${t("next_pm")}</h3>${table([t("tag"), t("equipment"), t("due")], recommendations.map((r) => [r.asset_tag, r.name, `${r.due_date} (${r.status})`]))}`}`;
       $("#asset-form")?.addEventListener("submit", async (event) => {
         event.preventDefault();
         const data = Object.fromEntries(new FormData(event.currentTarget));
@@ -111,20 +119,42 @@ async function loadTab(tab = currentTab) {
         catch (error) { showMessage(error.message, true); }
       });
     } else if (tab === "work-orders") {
-      const [{ work_orders: orders }, { assets }] = await Promise.all([request("/api/work-orders"), request("/api/assets")]);
+      const [{ work_orders: orders }, { assets }, partResponse] = await Promise.all([
+        request("/api/work-orders"), request("/api/assets"),
+        canWrite("work_orders") ? request("/api/parts") : Promise.resolve({ parts: [] })
+      ]);
+      const { parts } = partResponse;
       const orderForm = canWrite("work_orders") ? `<form id="order-form" class="grid">
         ${selectField("asset_id", t("asset"), assets.map((a) => [a.id, `${a.asset_tag} — ${a.name}`]))}
         ${selectField("kind", t("kind"), [["preventive", t("preventive")], ["corrective", t("corrective")]])}
         ${selectField("priority", t("priority"), [["low", t("low")], ["medium", t("medium")], ["high", t("high")], ["urgent", t("urgent")]])}
-        ${field("description", t("description"))}<button type="submit">${t("create_order")}</button></form>` : "";
+        ${field("description", t("description"))}<h3>${t("parts_used")}</h3><div id="parts-rows">${partsUsageRow(parts)}</div>
+        <button id="add-part-row" type="button" class="secondary">${t("add_part_row")}</button><button type="submit">${t("create_order")}</button></form>` : "";
       view.innerHTML = `<h2>${t("work_orders")}</h2>${orderForm}
         ${workOrdersTable(orders)}`;
       $("#order-form")?.addEventListener("submit", async (event) => {
         event.preventDefault();
         const data = Object.fromEntries(new FormData(event.currentTarget));
         data.asset_id = Number(data.asset_id);
+        const selectedParts = new Map();
+        for (const row of event.currentTarget.querySelectorAll(".part-row")) {
+          const partId = row.querySelector('[name="part_id"]').value;
+          if (!partId) continue;
+          const rawQuantity = row.querySelector('[name="quantity"]').value;
+          const quantity = Number(rawQuantity);
+          if (!Number.isInteger(quantity) || quantity < 1) {
+            showMessage(t("invalid_part_quantity"), true);
+            return;
+          }
+          selectedParts.set(Number(partId), (selectedParts.get(Number(partId)) || 0) + quantity);
+        }
+        data.parts_used = [...selectedParts].map(([part_id, quantity]) => ({ part_id, quantity }));
         try { await request("/api/work-orders", { method: "POST", body: JSON.stringify(data) }); showMessage(t("save")); await loadTab("work-orders"); }
         catch (error) { showMessage(error.message, true); }
+      });
+      $("#add-part-row")?.addEventListener("click", () => $("#parts-rows").insertAdjacentHTML("beforeend", partsUsageRow(parts)));
+      $("#parts-rows")?.addEventListener("click", (event) => {
+        if (event.target.closest(".remove-part")) event.target.closest(".part-row").remove();
       });
       view.querySelectorAll("[data-order]").forEach((select) => {
         select.addEventListener("change", async (event) => {
@@ -194,13 +224,22 @@ function canWrite(domain) {
     (domain === "work_orders" && user?.role === "technician");
 }
 
+function partsUsageRow(parts) {
+  const options = [["", "—"], ...parts.filter((part) => part.quantity_on_hand > 0).map((part) => [
+    part.id, `${part.sku} — ${part.name} (${part.quantity_on_hand})`
+  ])];
+  return `<div class="part-row">${selectField("part_id", t("parts_used"), options)}
+    <label>${t("quantity")}<input name="quantity" type="number" min="1" value="1"></label>
+    <button class="secondary remove-part" type="button">${t("remove_part")}</button></div>`;
+}
+
 function workOrdersTable(orders) {
   if (!orders.length) return `<p>${t("empty")}</p>`;
   const rows = orders.map((order) => {
     const used = order.parts_used.map((part) => `${part.sku} × ${part.quantity}`).join(", ");
     const description = used ? `${order.description} — ${t("parts_used")}: ${used}` : order.description;
     const status = canWrite("work_orders")
-      ? `<select data-order="${order.id}">${["open", "in_progress", "completed", "cancelled"].map((item) => `<option value="${item}" ${item === order.status ? "selected" : ""}>${t(item)}</option>`).join("")}</select><input data-downtime type="number" min="0" aria-label="${t("downtime")}" value="${order.downtime_minutes}">`
+      ? `<select data-order="${order.id}" ${order.status === "completed" ? "disabled" : ""}>${["open", "in_progress", "completed", "cancelled"].map((item) => `<option value="${item}" ${item === order.status ? "selected" : ""}>${t(item)}</option>`).join("")}</select><input data-downtime type="number" min="0" aria-label="${t("downtime")}" value="${order.downtime_minutes}" ${order.status === "completed" ? "disabled" : ""}>`
       : escapeHtml(t(order.status));
     return `<tr><td>${order.id}</td><td>${escapeHtml(`${order.asset_tag} — ${order.asset_name}`)}</td><td>${escapeHtml(t(order.kind))}</td><td>${escapeHtml(t(order.priority))}</td><td>${status}</td><td>${escapeHtml(description)}</td></tr>`;
   }).join("");

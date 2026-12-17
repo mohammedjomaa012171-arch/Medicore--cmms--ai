@@ -24,6 +24,7 @@ button.secondary, nav button { background: #e8f0f4; color: #15384d; }
 .metric { background: #edf6f7; border-radius: 8px; padding: 1rem; }
 .metric strong { display: block; font-size: 1.5rem; color: #087c86; }
 .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
+.part-row { display: grid; grid-template-columns: minmax(180px, 2fr) minmax(130px, 1fr) auto; align-items: end; gap: .75rem; }
 .table-wrap { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; }
 th, td { padding: .7rem; text-align: start; border-bottom: 1px solid #e4edf1; vertical-align: top; }
@@ -33,4 +34,4 @@ th { color: #476273; }
 footer { max-width: 1120px; margin: 2rem auto; padding: 0 1rem; font-size: .85rem; }
 [hidden] { display: none !important; }
 html[dir="rtl"] .topbar { direction: rtl; }
-@media (max-width: 640px) { .welcome-row { align-items: flex-start; flex-direction: column; } main { margin-top: 1rem; } }
+@media (max-width: 640px) { .welcome-row { align-items: flex-start; flex-direction: column; } .part-row { grid-template-columns: 1fr; } main { margin-top: 1rem; } }

@@ -71,7 +71,7 @@ All API responses are JSON. Mutating authenticated requests require `X-CSRF-Toke
 | `GET /api/recommendations` | PM due-date maintenance advisories only |
 | `GET /api/audit` | Latest audit events (administrator only) |
 
-To create a work order that consumes inventory, include `parts_used: [{"part_id": 1, "quantity": 1}]`. Part quantities cannot be negative. Asset and work-order creation are append-oriented in this starter; edit, retirement, attachments, notifications, scheduled job generation, and richer reporting are future work.
+To create a work order that consumes inventory, include `parts_used: [{"part_id": 1, "quantity": 1}]`; the browser form supports multiple selected parts. Part quantities cannot be negative. Completed work orders are final to preserve maintenance history; create a follow-up order for additional work. Asset and work-order creation are append-oriented in this starter; edits, retirement, attachments, notifications, scheduled job generation, and richer reporting are future work.
 
 ## Production follow-up
 
