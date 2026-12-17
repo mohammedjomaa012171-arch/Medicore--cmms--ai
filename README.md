@@ -97,3 +97,10 @@ node --check static/app.js
 ```
 
 No existing runtime dependencies or API routes are changed by the architecture documentation and CI additions.
+
+
+## Rule-based equipment risk indicators
+
+The first advisory risk endpoint is available at `GET /api/ai/risk?asset_id={id}` for roles with `recommendations:read` permission. It combines the configured equipment risk level, preventive-maintenance overdue duration, and recorded corrective work orders/downtime from the preceding 365 days. The bilingual UI displays contributing factors and limitations for each active asset.
+
+The 0–100 indicator is a transparent prioritization heuristic, **not** a probability of failure, safety certification, or predictive ML output. Missing maintenance dates/history are disclosed as limited data. A qualified biomedical engineer must verify equipment condition and decide the response. No autonomous maintenance or clinical action is performed.
