@@ -1,0 +1,5 @@
+__pycache__/
+*.py[cod]
+cmms.sqlite3
+cmms.sqlite3-shm
+cmms.sqlite3-wal
