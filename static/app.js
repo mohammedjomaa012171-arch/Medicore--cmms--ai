@@ -1,0 +1,312 @@
+const text = {
+  en: {
+    subtitle: "Biomedical equipment maintenance", logout: "Sign out", welcome: "Hospital Biomedical CMMS",
+    login_hint: "Sign in with your hospital account.", username: "Username", password: "Password", sign_in: "Sign in",
+    dashboard: "Maintenance dashboard", advisory_notice: "Maintenance suggestions are advisory only—not clinical decisions.",
+    assets: "Equipment", work_orders: "Work orders", inventory: "Spare parts", reports: "Reports",
+    footer: "Biomedical maintenance support only. Not a clinical record or decision-support system.",
+    asset_tag: "Asset tag", equipment_name: "Equipment name", category: "Category", department: "Department",
+    risk: "Risk level", pm_days: "PM interval (days)", add_equipment: "Register equipment", save: "Save",
+    tag: "Tag", equipment: "Equipment", location: "Location", next_pm: "Recommendations", due: "PM due",
+    kind: "Type", priority: "Priority", description: "Description", create_order: "Create work order",
+    asset: "Equipment", status: "Status", open: "Open", in_progress: "In progress", completed: "Completed",
+    downtime: "Downtime (minutes)", update: "Update", sku: "SKU", part_name: "Part name",
+    quantity: "Quantity on hand", minimum: "Minimum quantity", add_part: "Add spare part",
+    low_stock: "Low stock", total_orders: "Total work orders", done_orders: "Completed orders",
+    downtime_total: "Recorded downtime (minutes)", login_failed: "Sign in failed. Check your credentials.",
+    forbidden: "This account cannot access that section.", empty: "No records yet.", language: "العربية",
+    preventive: "Preventive", corrective: "Corrective", low: "Low", medium: "Medium", high: "High", urgent: "Urgent", cancelled: "Cancelled",
+    manufacturer: "Manufacturer", model: "Model", serial: "Serial number", location: "Location",
+    adjust: "Adjust", delta: "Quantity change (+/-)", parts_used: "Parts used",
+    users: "Users & audit", new_user: "Create staff account", role: "Role", create_user: "Create account", audit_log: "Audit log",
+    downtime_by_asset: "Downtime by equipment",
+    action: "Action", entity: "Entity", id: "ID", utc: "UTC",
+    add_part_row: "Add another part", remove_part: "Remove",
+    invalid_part_quantity: "Choose a positive whole-number quantity for each selected part.",
+    administrator: "Administrator", biomedical_engineer: "Biomedical engineer", technician: "Technician", department_head: "Department head",
+    last_maintenance: "Last maintenance"
+  },
+  ar: {
+    subtitle: "صيانة الأجهزة الطبية الحيوية", logout: "تسجيل الخروج", welcome: "نظام إدارة صيانة الأجهزة الطبية",
+    login_hint: "سجّل الدخول باستخدام حساب المستشفى.", username: "اسم المستخدم", password: "كلمة المرور", sign_in: "تسجيل الدخول",
+    dashboard: "لوحة الصيانة", advisory_notice: "توصيات الصيانة إرشادية فقط وليست قرارات سريرية.",
+    assets: "الأجهزة", work_orders: "أوامر العمل", inventory: "قطع الغيار", reports: "التقارير",
+    footer: "دعم صيانة الأجهزة الطبية فقط. ليس سجلاً طبياً أو نظاماً لاتخاذ القرارات السريرية.",
+    asset_tag: "رقم الأصل", equipment_name: "اسم الجهاز", category: "الفئة", department: "القسم",
+    risk: "مستوى الخطورة", pm_days: "فترة الصيانة الوقائية (أيام)", add_equipment: "تسجيل جهاز", save: "حفظ",
+    tag: "الرقم", equipment: "الجهاز", location: "الموقع", next_pm: "التوصيات", due: "الصيانة مستحقة",
+    kind: "النوع", priority: "الأولوية", description: "الوصف", create_order: "إنشاء أمر عمل",
+    asset: "الجهاز", status: "الحالة", open: "مفتوح", in_progress: "قيد التنفيذ", completed: "مكتمل",
+    downtime: "التوقف (دقائق)", update: "تحديث", sku: "رمز القطعة", part_name: "اسم القطعة",
+    quantity: "الكمية المتوفرة", minimum: "الحد الأدنى", add_part: "إضافة قطعة غيار",
+    low_stock: "مخزون منخفض", total_orders: "إجمالي أوامر العمل", done_orders: "الأوامر المكتملة",
+    downtime_total: "إجمالي التوقف المسجل (دقائق)", login_failed: "تعذر تسجيل الدخول. تحقق من بيانات الاعتماد.",
+    forbidden: "هذا الحساب غير مخوّل للوصول إلى هذا القسم.", empty: "لا توجد سجلات بعد.", language: "English",
+    preventive: "وقائية", corrective: "تصحيحية", low: "منخفضة", medium: "متوسطة", high: "عالية", urgent: "عاجلة", cancelled: "ملغى",
+    manufacturer: "الشركة المصنعة", model: "الطراز", serial: "الرقم التسلسلي", location: "الموقع",
+    adjust: "تعديل", delta: "تغيير الكمية (+/-)", parts_used: "قطع مستخدمة",
+    users: "المستخدمون والتدقيق", new_user: "إنشاء حساب موظف", role: "الدور", create_user: "إنشاء حساب", audit_log: "سجل التدقيق",
+    downtime_by_asset: "التوقف حسب الجهاز",
+    action: "الإجراء", entity: "الكيان", id: "المعرّف", utc: "التوقيت العالمي",
+    add_part_row: "إضافة قطعة أخرى", remove_part: "إزالة",
+    invalid_part_quantity: "أدخل كمية صحيحة موجبة لكل قطعة محددة.",
+    administrator: "مسؤول النظام", biomedical_engineer: "مهندس أجهزة طبية", technician: "فني", department_head: "رئيس القسم",
+    last_maintenance: "آخر صيانة"
+  }
+};
+
+let locale = localStorage.getItem("cmms-locale") === "ar" ? "ar" : "en";
+let csrfToken = "";
+let user = null;
+let currentTab = "assets";
+const $ = (selector) => document.querySelector(selector);
+const t = (key) => text[locale][key] || key;
+
+function applyLocale() {
+  document.documentElement.lang = locale;
+  document.documentElement.dir = locale === "ar" ? "rtl" : "ltr";
+  document.querySelectorAll("[data-i18n]").forEach((node) => { node.textContent = t(node.dataset.i18n); });
+  $("#language").textContent = t("language");
+}
+
+async function request(path, options = {}) {
+  const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+  if (options.method && options.method !== "GET") headers["X-CSRF-Token"] = csrfToken;
+  const response = await fetch(path, { ...options, headers });
+  const body = await response.json();
+  if (!response.ok) throw Object.assign(new Error(body.error || "Request failed"), { status: response.status });
+  return body;
+}
+
+function showMessage(message, error = false) {
+  $("#message").textContent = message;
+  $("#message").className = error ? "error" : "";
+}
+
+function field(name, label, type = "text", required = true) {
+  return `<label>${label}<input name="${name}" type="${type}" ${required ? "required" : ""}></label>`;
+}
+
+function selectField(name, label, options) {
+  return `<label>${label}<select name="${escapeHtml(name)}">${options.map(([value, title]) => `<option value="${escapeHtml(String(value))}">${escapeHtml(String(title))}</option>`).join("")}</select></label>`;
+}
+
+async function loadTab(tab = currentTab) {
+  currentTab = tab;
+  document.querySelectorAll(".tabs button").forEach((button) => button.classList.toggle("active", button.dataset.tab === tab));
+  const view = $("#view");
+  try {
+    if (tab === "assets") {
+      const [assetResponse, recommendationResponse] = await Promise.all([
+        request("/api/assets"),
+        user.role === "department_head" ? Promise.resolve({ recommendations: [] }) : request("/api/recommendations")
+      ]);
+      const { assets } = assetResponse;
+      const { recommendations } = recommendationResponse;
+      const assetForm = canWrite("assets") ? `<form id="asset-form" class="grid">${field("asset_tag", t("asset_tag"))}${field("name", t("equipment_name"))}${field("category", t("category"))}${field("department", t("department"))}
+        ${field("manufacturer", t("manufacturer"), "text", false)}${field("model", t("model"), "text", false)}${field("serial_number", t("serial"), "text", false)}${field("location", t("location"), "text", false)}
+        ${field("last_maintenance_date", t("last_maintenance"), "date", false)}${selectField("risk_level", t("risk"), [["low", t("low")], ["medium", t("medium")], ["high", t("high")]])}${field("pm_interval_days", t("pm_days"), "number")}
+        <button type="submit">${t("add_equipment")}</button></form>` : "";
+      view.innerHTML = `<div class="section-heading"><h2>${t("assets")}</h2></div>
+        ${assetForm}
+        <h3>${t("equipment")}</h3>${table([t("tag"), t("equipment"), t("category"), t("department"), t("location"), t("risk")], assets.map((a) => [a.asset_tag, a.name, a.category, a.department, a.location, a.risk_level]))}
+        ${user.role === "department_head" ? "" : `<h3>${t("next_pm")}</h3>${table([t("tag"), t("equipment"), t("due")], recommendations.map((r) => [r.asset_tag, r.name, `${r.due_date} (${r.status})`]))}`}`;
+      $("#asset-form")?.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const data = Object.fromEntries(new FormData(event.currentTarget));
+        data.pm_interval_days = Number(data.pm_interval_days);
+        try { await request("/api/assets", { method: "POST", body: JSON.stringify(data) }); showMessage(t("save")); await loadTab("assets"); }
+        catch (error) { showMessage(error.message, true); }
+      });
+    } else if (tab === "work-orders") {
+      const [{ work_orders: orders }, { assets }, partResponse] = await Promise.all([
+        request("/api/work-orders"), request("/api/assets"),
+        canWrite("work_orders") ? request("/api/parts") : Promise.resolve({ parts: [] })
+      ]);
+      const { parts } = partResponse;
+      const orderForm = canWrite("work_orders") ? `<form id="order-form" class="grid">
+        ${selectField("asset_id", t("asset"), assets.map((a) => [a.id, `${a.asset_tag} — ${a.name}`]))}
+        ${selectField("kind", t("kind"), [["preventive", t("preventive")], ["corrective", t("corrective")]])}
+        ${selectField("priority", t("priority"), [["low", t("low")], ["medium", t("medium")], ["high", t("high")], ["urgent", t("urgent")]])}
+        ${field("description", t("description"))}<h3>${t("parts_used")}</h3><div id="parts-rows">${partsUsageRow(parts)}</div>
+        <button id="add-part-row" type="button" class="secondary">${t("add_part_row")}</button><button type="submit">${t("create_order")}</button></form>` : "";
+      view.innerHTML = `<h2>${t("work_orders")}</h2>${orderForm}
+        ${workOrdersTable(orders)}`;
+      $("#order-form")?.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const data = Object.fromEntries(new FormData(event.currentTarget));
+        data.asset_id = Number(data.asset_id);
+        const selectedParts = new Map();
+        for (const row of event.currentTarget.querySelectorAll(".part-row")) {
+          const partId = row.querySelector('[name="part_id"]').value;
+          if (!partId) continue;
+          const rawQuantity = row.querySelector('[name="quantity"]').value;
+          const quantity = Number(rawQuantity);
+          if (!Number.isInteger(quantity) || quantity < 1) {
+            showMessage(t("invalid_part_quantity"), true);
+            return;
+          }
+          selectedParts.set(Number(partId), (selectedParts.get(Number(partId)) || 0) + quantity);
+        }
+        data.parts_used = [...selectedParts].map(([part_id, quantity]) => ({ part_id, quantity }));
+        try { await request("/api/work-orders", { method: "POST", body: JSON.stringify(data) }); showMessage(t("save")); await loadTab("work-orders"); }
+        catch (error) { showMessage(error.message, true); }
+      });
+      $("#add-part-row")?.addEventListener("click", () => $("#parts-rows").insertAdjacentHTML("beforeend", partsUsageRow(parts)));
+      $("#parts-rows")?.addEventListener("click", (event) => {
+        if (event.target.closest(".remove-part")) event.target.closest(".part-row").remove();
+      });
+      view.querySelectorAll("[data-order]").forEach((select) => {
+        select.addEventListener("change", async (event) => {
+        try {
+          const row = event.currentTarget.closest("tr");
+          const downtime = Number(row.querySelector("[data-downtime]").value || 0);
+          await request(`/api/work-orders/${event.currentTarget.dataset.order}`, { method: "PATCH", body: JSON.stringify({ status: event.currentTarget.value, downtime_minutes: downtime }) });
+          await loadTab("work-orders");
+        } catch (error) { showMessage(error.message, true); }
+        });
+      });
+    } else if (tab === "parts") {
+      const { parts } = await request("/api/parts");
+      const partForm = canWrite("parts") ? `<form id="part-form" class="grid">
+        ${field("sku", t("sku"))}${field("name", t("part_name"))}${field("quantity_on_hand", t("quantity"), "number")}${field("minimum_quantity", t("minimum"), "number")}
+        <button type="submit">${t("add_part")}</button></form>` : "";
+      view.innerHTML = `<h2>${t("inventory")}</h2>${partForm}${partsTable(parts)}`;
+      $("#part-form")?.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const data = Object.fromEntries(new FormData(event.currentTarget));
+        data.quantity_on_hand = Number(data.quantity_on_hand);
+        data.minimum_quantity = Number(data.minimum_quantity);
+        try { await request("/api/parts", { method: "POST", body: JSON.stringify(data) }); showMessage(t("save")); await loadTab("parts"); }
+        catch (error) { showMessage(error.message, true); }
+      });
+      view.querySelectorAll("[data-part]").forEach((form) => form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const quantityDelta = Number(new FormData(event.currentTarget).get("quantity_delta"));
+        try {
+          await request(`/api/parts/${event.currentTarget.dataset.part}`, { method: "PATCH", body: JSON.stringify({ quantity_delta: quantityDelta }) });
+          showMessage(t("save"));
+          await loadTab("parts");
+        } catch (error) { showMessage(error.message, true); }
+      }));
+    } else if (tab === "users") {
+      const [{ users }, { events }] = await Promise.all([request("/api/users"), request("/api/audit")]);
+      view.innerHTML = `<h2>${t("users")}</h2><form id="user-form" class="grid">
+        ${field("username", t("username"))}${field("password", t("password"), "password")}
+        ${selectField("role", t("role"), [["biomedical_engineer", t("biomedical_engineer")], ["technician", t("technician")], ["department_head", t("department_head")], ["administrator", t("administrator")]])}
+        <button type="submit">${t("create_user")}</button></form>
+        <h3>${t("users")}</h3>${table([t("username"), t("role")], users.map((person) => [person.username, t(person.role)]))}
+        <h3>${t("audit_log")}</h3>${table(["#", t("username"), t("action"), t("entity"), t("id"), t("utc")], events.map((event) => [event.id, event.actor || "—", event.action, event.entity, event.entity_id || "—", event.created_at]))}`;
+      $("#user-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const data = Object.fromEntries(new FormData(event.currentTarget));
+        try { await request("/api/users", { method: "POST", body: JSON.stringify(data) }); showMessage(t("save")); await loadTab("users"); }
+        catch (error) { showMessage(error.message, true); }
+      });
+    } else {
+      const { summary, by_kind, by_asset } = await request("/api/reports");
+      view.innerHTML = `<h2>${t("reports")}</h2><div class="grid">
+        <div class="metric">${t("total_orders")}<strong>${summary.work_orders}</strong></div>
+        <div class="metric">${t("done_orders")}<strong>${summary.completed}</strong></div>
+        <div class="metric">${t("downtime_total")}<strong>${summary.downtime_minutes}</strong></div>
+        <div class="metric">${t("preventive")}: ${by_kind.preventive || 0}</div>
+        <div class="metric">${t("corrective")}: ${by_kind.corrective || 0}</div></div>
+        <h3>${t("downtime_by_asset")}</h3>${table([t("tag"), t("equipment"), t("total_orders"), t("downtime_total")], by_asset.map((item) => [item.asset_tag, item.name, item.work_orders, item.downtime_minutes]))}`;
+    }
+    showMessage("");
+  } catch (error) {
+    view.innerHTML = `<p class="error">${escapeHtml(error.status === 403 ? t("forbidden") : error.message)}</p>`;
+  }
+}
+
+function canWrite(domain) {
+  return ["administrator", "biomedical_engineer"].includes(user?.role) ||
+    (domain === "work_orders" && user?.role === "technician");
+}
+
+function partsUsageRow(parts) {
+  const options = [["", "—"], ...parts.filter((part) => part.quantity_on_hand > 0).map((part) => [
+    part.id, `${part.sku} — ${part.name} (${part.quantity_on_hand})`
+  ])];
+  return `<div class="part-row">${selectField("part_id", t("parts_used"), options)}
+    <label>${t("quantity")}<input name="quantity" type="number" min="1" value="1"></label>
+    <button class="secondary remove-part" type="button">${t("remove_part")}</button></div>`;
+}
+
+function workOrdersTable(orders) {
+  if (!orders.length) return `<p>${t("empty")}</p>`;
+  const rows = orders.map((order) => {
+    const used = order.parts_used.map((part) => `${part.sku} × ${part.quantity}`).join(", ");
+    const description = used ? `${order.description} — ${t("parts_used")}: ${used}` : order.description;
+    const status = canWrite("work_orders")
+      ? `<select data-order="${order.id}" ${order.status === "completed" ? "disabled" : ""}>${["open", "in_progress", "completed", "cancelled"].map((item) => `<option value="${item}" ${item === order.status ? "selected" : ""}>${t(item)}</option>`).join("")}</select><input data-downtime type="number" min="0" aria-label="${t("downtime")}" value="${order.downtime_minutes}" ${order.status === "completed" ? "disabled" : ""}>`
+      : escapeHtml(t(order.status));
+    return `<tr><td>${order.id}</td><td>${escapeHtml(`${order.asset_tag} — ${order.asset_name}`)}</td><td>${escapeHtml(t(order.kind))}</td><td>${escapeHtml(t(order.priority))}</td><td>${status}</td><td>${escapeHtml(description)}</td></tr>`;
+  }).join("");
+  return `<div class="table-wrap"><table><thead><tr>${["#", t("equipment"), t("kind"), t("priority"), t("status"), t("description")].map((heading) => `<th>${heading}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+function partsTable(parts) {
+  if (!parts.length) return `<p>${t("empty")}</p>`;
+  return `<div class="table-wrap"><table><thead><tr>${[t("sku"), t("part_name"), t("quantity"), t("minimum"), t("low_stock"), t("adjust")].map((h) => `<th>${h}</th>`).join("")}</tr></thead>
+    <tbody>${parts.map((part) => `<tr><td>${escapeHtml(part.sku)}</td><td>${escapeHtml(part.name)}</td><td>${part.quantity_on_hand}</td><td>${part.minimum_quantity}</td>
+    <td>${part.quantity_on_hand <= part.minimum_quantity ? "!" : "—"}</td><td>${canWrite("parts") ? `<form data-part="${part.id}" class="stock-adjust"><input aria-label="${t("delta")}" name="quantity_delta" type="number" required><button>${t("adjust")}</button></form>` : "—"}</td></tr>`).join("")}</tbody></table></div>`;
+}
+
+function table(headers, rows) {
+  if (!rows.length) return `<p>${t("empty")}</p>`;
+  return `<div class="table-wrap"><table><thead><tr>${headers.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map((row) => `<tr>${row.map((cell) => `<td>${escapeHtml(String(cell ?? ""))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+
+function escapeHtml(value) {
+  return value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+}
+
+async function enterApp(session) {
+  user = session;
+  csrfToken = session.csrf_token;
+  $("#login-panel").hidden = true;
+  $("#app-panel").hidden = false;
+  $("#logout").hidden = false;
+  $("#identity").textContent = `${session.username} · ${t(session.role)}`;
+  document.querySelectorAll(".tabs button").forEach((button) => {
+    const restrictedTo = {
+      parts: ["administrator", "biomedical_engineer", "technician"],
+      reports: ["administrator", "biomedical_engineer", "department_head"]
+    };
+    if (button.dataset.tab === "users") {
+      button.hidden = session.role !== "administrator";
+    } else {
+      button.hidden = Boolean(restrictedTo[button.dataset.tab] && !restrictedTo[button.dataset.tab].includes(session.role));
+    }
+  });
+  await loadTab("assets");
+}
+
+$("#language").addEventListener("click", () => {
+  locale = locale === "en" ? "ar" : "en";
+  localStorage.setItem("cmms-locale", locale);
+  applyLocale();
+  if (user) loadTab();
+});
+
+$("#login-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("#login-error").textContent = "";
+  try {
+    const challenge = await request("/api/csrf");
+    const data = Object.fromEntries(new FormData(event.currentTarget));
+    const session = await request("/api/login", { method: "POST", headers: { "X-CSRF-Token": challenge.csrf_token }, body: JSON.stringify(data) });
+    await enterApp(session);
+  } catch (_) {
+    $("#login-error").textContent = t("login_failed");
+  }
+});
+
+$("#logout").addEventListener("click", async () => {
+  try { await request("/api/logout", { method: "POST", body: "{}" }); } finally { location.reload(); }
+});
+
+document.querySelectorAll(".tabs button").forEach((button) => button.addEventListener("click", () => loadTab(button.dataset.tab)));
+applyLocale();
+request("/api/session").then(enterApp).catch(() => {});
