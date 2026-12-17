@@ -144,6 +144,67 @@ def add_audit(db: sqlite3.Connection, actor: str | None, action: str, entity: st
     )
 
 
+def assess_equipment_risk(db: sqlite3.Connection, asset: sqlite3.Row, today: date | None = None) -> dict:
+    """Return an explainable maintenance-risk indicator, never a failure probability."""
+    today = today or date.today()
+    score = {"low": 10, "medium": 20, "high": 30}[asset["risk_level"]]
+    factors = [{"code": "asset_criticality", "weight": score,
+                "detail": f"Configured equipment risk level: {asset['risk_level']}"}]
+    missing = []
+    last_maintenance = None
+    if asset["last_maintenance_date"]:
+        try:
+            last_maintenance = date.fromisoformat(asset["last_maintenance_date"])
+        except ValueError:
+            missing.append("last_maintenance_date_invalid")
+    else:
+        missing.append("last_maintenance_date")
+    if last_maintenance:
+        due_date = last_maintenance + timedelta(days=asset["pm_interval_days"])
+        overdue_days = max(0, (today - due_date).days)
+        if overdue_days:
+            points = min(30, max(5, overdue_days // 10))
+            score += points
+            factors.append({"code": "pm_overdue", "weight": points,
+                            "detail": f"Preventive maintenance is {overdue_days} day(s) overdue."})
+    window_start = (today - timedelta(days=365)).isoformat()
+    history = db.execute(
+        """SELECT SUM(CASE WHEN kind='corrective' THEN 1 ELSE 0 END) AS corrective_count,
+                  COALESCE(SUM(downtime_minutes), 0) AS downtime_minutes, COUNT(*) AS order_count
+           FROM work_orders WHERE asset_id=? AND date(created_at) >= ? AND status != 'cancelled'""",
+        (asset["id"], window_start),
+    ).fetchone()
+    corrective_count = int(history["corrective_count"] or 0)
+    downtime_minutes = int(history["downtime_minutes"] or 0)
+    if history["order_count"] == 0:
+        missing.append("maintenance_history")
+    if corrective_count:
+        points = min(25, corrective_count * 8)
+        score += points
+        factors.append({"code": "corrective_history", "weight": points,
+                        "detail": f"{corrective_count} corrective work order(s) recorded in the last 365 days."})
+    if downtime_minutes:
+        points = min(15, downtime_minutes // 60)
+        if points:
+            score += points
+            factors.append({"code": "recorded_downtime", "weight": points,
+                            "detail": f"{downtime_minutes} minute(s) of recorded downtime in the last 365 days."})
+    score = min(100, score)
+    return {
+        "asset_id": asset["id"], "asset_tag": asset["asset_tag"], "name": asset["name"],
+        "indicator_score": score, "risk_band": "high" if score >= 65 else "medium" if score >= 35 else "low",
+        "method_type": "transparent_rule_based_heuristic",
+        "data_sufficiency": "limited" if missing else "maintenance_history_available",
+        "missing_data": missing, "factors": factors, "window_days": 365,
+        "is_failure_probability": False, "advisory_only": True,
+        "limitations": [
+            "This score is a prioritization indicator, not a probability of failure.",
+            "It is based only on recorded CMMS fields and may be incomplete.",
+            "A qualified biomedical engineer must verify equipment condition and decide the action.",
+        ],
+    }
+
+
 def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, host: str = "127.0.0.1", port: int = 8000) -> ThreadingHTTPServer:
     class Handler(BaseHTTPRequestHandler):
         server_version = "MediCoreCMMS/0.1"
@@ -324,6 +385,25 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                                 "advisory_only": True,
                             })
                     self.send_json(200, {"recommendations": items, "scope": "maintenance scheduling only; not a clinical decision"})
+                elif path == "/api/ai/risk":
+                    self.require_session("recommendations:read")
+                    query = parse_qs(urlparse(self.path).query)
+                    try:
+                        asset_id = int(query.get("asset_id", [""])[0])
+                        if asset_id < 1:
+                            raise ValueError
+                    except ValueError:
+                        raise ValueError("A positive asset_id is required")
+                    with connect_db(db_path) as db:
+                        asset = db.execute("SELECT * FROM assets WHERE id=?", (asset_id,)).fetchone()
+                        if asset is None:
+                            self.send_json(404, {"error": "Equipment not found"})
+                            return
+                        assessment = assess_equipment_risk(db, asset)
+                    self.send_json(200, {
+                        "assessment": assessment,
+                        "scope": "maintenance prioritization only; not a clinical or safety certification",
+                    })
                 elif path == "/api/audit":
                     self.require_session()
                     _, user = self.require_session()
