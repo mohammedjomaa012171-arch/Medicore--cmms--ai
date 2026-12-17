@@ -30,9 +30,15 @@ SQLite is appropriate for a local single-site demonstration and keeps setup simp
 
 This is a foundation, not a production deployment. It intentionally has no external AI model or network dependency. PM recommendations are transparent due-date rules and always marked advisory.
 
+See [the AI architecture and safety boundary](docs/AI_ARCHITECTURE.md) for the current rule-based behavior and constraints on any future model integration. See the [technical audit](docs/TECHNICAL_AUDIT.md) for reviewed risks and release gates.
+
+## Continuous integration
+
+The GitHub Actions workflow runs the HTTP integration tests and Python compilation on Python 3.12 and 3.14, then checks the browser JavaScript syntax with Node.js 24. It uses read-only repository permissions and requires no third-party Python packages.
+
 ## Requirements
 
-- Python 3.10 or later (no third-party packages)
+- Python 3.12 or later (no third-party packages)
 - A stable random signing secret of at least 32 bytes
 
 ## Run locally
