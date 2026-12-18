@@ -112,6 +112,56 @@ class CMMSTest(unittest.TestCase):
         )
         self.assertEqual(status, 201, body)
 
+    def test_role_permission_matrix_for_every_read_api(self):
+        with app.connect_db(self.db_path) as db:
+            db.execute(
+                "INSERT OR IGNORE INTO users(username,password_hash,role,department,created_at) VALUES (?,?,?,?,?)",
+                ("matrix-biomed", app.hash_password("matrix biomedical password"), "biomedical_engineer", "Ward", app.utc_now()),
+            )
+            db.execute(
+                "INSERT OR IGNORE INTO users(username,password_hash,role,department,created_at) VALUES (?,?,?,?,?)",
+                ("matrix-tech", app.hash_password("matrix technician password"), "technician", "Ward", app.utc_now()),
+            )
+        cases = [
+            ("matrix-biomed", "matrix biomedical password", {
+                "/api/assets": 200, "/api/work-orders": 200, "/api/parts": 200,
+                "/api/reports": 200, "/api/recommendations": 200, "/api/audit": 403, "/api/users": 403,
+            }),
+            ("matrix-tech", "matrix technician password", {
+                "/api/assets": 200, "/api/work-orders": 200, "/api/parts": 200,
+                "/api/reports": 403, "/api/recommendations": 200, "/api/audit": 403, "/api/users": 403,
+            }),
+            ("head", "department head password", {
+                "/api/assets": 200, "/api/work-orders": 200, "/api/parts": 403,
+                "/api/reports": 200, "/api/recommendations": 403, "/api/audit": 403, "/api/users": 403,
+            }),
+            ("admin", "correct horse battery staple", {
+                "/api/assets": 200, "/api/work-orders": 200, "/api/parts": 200,
+                "/api/reports": 200, "/api/recommendations": 200, "/api/audit": 200, "/api/users": 200,
+            }),
+        ]
+        for username, password, expected in cases:
+            with self.subTest(role=username):
+                cookie, _ = self.authenticate(username, password)
+                for path, status_expected in expected.items():
+                    status, _, _ = self.request("GET", path, cookie=cookie)
+                    self.assertEqual(status, status_expected, f"{username} -> {path}")
+
+    def test_legacy_database_migration_adds_department_columns(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "legacy.sqlite3")
+            with app.connect_db(path) as db:
+                db.execute("CREATE TABLE users (username TEXT PRIMARY KEY, password_hash TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL)")
+                db.execute("CREATE TABLE parts (id INTEGER PRIMARY KEY, sku TEXT NOT NULL UNIQUE, name TEXT NOT NULL, quantity_on_hand INTEGER NOT NULL, minimum_quantity INTEGER NOT NULL DEFAULT 0, unit TEXT NOT NULL DEFAULT 'piece', created_at TEXT NOT NULL)")
+                db.execute("INSERT INTO users VALUES ('old-user','hash','technician','2025-01-01')")
+                db.execute("INSERT INTO parts(sku,name,quantity_on_hand,created_at) VALUES ('OLD-1','Old part',1,'2025-01-01')")
+            app.initialize_database(path)
+            with app.connect_db(path) as db:
+                user = db.execute("SELECT department FROM users WHERE username='old-user'").fetchone()
+                part = db.execute("SELECT department FROM parts WHERE sku='OLD-1'").fetchone()
+            self.assertEqual(user["department"], "")
+            self.assertEqual(part["department"], "")
+
     def test_department_head_is_read_only_for_reports_and_assets(self):
         cookie, csrf = self.authenticate("head", "department head password")
         status, _, _ = self.request("GET", "/api/reports", cookie=cookie)
