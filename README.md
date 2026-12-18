@@ -12,14 +12,16 @@ This MVP is deliberately a single-process service:
 Browser (static HTML/CSS/JS, English LTR / Arabic RTL)
                  │ same-origin JSON over HTTP
 Python standard-library HTTP server (app.py)
-   ├── Authentication: PBKDF2-SHA256 password hashes, HMAC-signed 8-hour cookie
+   ├── Authentication: PBKDF2-SHA256 password hashes, HMAC-signed 8-hour cookie, server-revocable sessions
    ├── Authorization: role-to-permission matrix enforced on each API route
    ├── Request integrity: pre-login and session CSRF tokens; restrictive headers
    ├── Maintenance domain: equipment, work orders, used parts, PM due advisories
    └── SQLite persistence: foreign keys, stock/work-order transactions, audit log
 ```
 
-SQLite is appropriate for a local single-site demonstration and keeps setup simple. `app.py` owns HTTP/API and domain validation; `static/` is the bilingual presentation; `tests/` exercises the service over HTTP. The data model separates users, assets, work orders, parts, work-order part consumption, and append-only audit events. Stock deductions and work-order creation share one SQLite transaction so a failed part issue cannot leave a partial work order.
+SQLite is appropriate for a local single-site demonstration and keeps setup simple. `app.py` owns HTTP/API and domain validation; `static/` is the bilingual presentation; `tests/` exercises the service over HTTP. Additive database migrations are versioned using SQLite's `user_version` and applied at startup. The data model separates users, active sessions, assets, work orders, parts, work-order part consumption, and append-only audit events. Logging out revokes the active server-side session; stock deductions and work-order creation share one SQLite transaction so a failed part issue cannot leave a partial work order.
+
+Back up the SQLite database before deploying an application update that may apply a migration. Existing signed-in users must sign in again after the server-session migration because older cookies are not registered as active sessions.
 
 | Role | MVP access |
 | --- | --- |

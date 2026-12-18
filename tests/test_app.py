@@ -89,6 +89,30 @@ class CMMSTest(unittest.TestCase):
             self.assertEqual(user["role"], "administrator")
             self.assertTrue(app.verify_password("a unique long bootstrap password", user["password_hash"]))
 
+    def test_database_migrations_are_versioned_idempotent_and_preserve_users(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "migration.sqlite3")
+            app.initialize_database(path)
+            with app.connect_db(path) as db:
+                db.execute(
+                    "INSERT INTO users(username,password_hash,role,created_at) VALUES (?,?,?,?)",
+                    ("existing-admin", app.hash_password("existing administrator password"), "administrator", app.utc_now()),
+                )
+                db.execute("DROP TABLE sessions")
+                db.execute("PRAGMA user_version = 0")
+
+            app.initialize_database(path)
+            app.initialize_database(path)
+            with app.connect_db(path) as db:
+                version = db.execute("PRAGMA user_version").fetchone()[0]
+                user = db.execute("SELECT username FROM users WHERE username='existing-admin'").fetchone()
+                session_table = db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name='sessions'"
+                ).fetchone()
+            self.assertEqual(version, 1)
+            self.assertEqual(user["username"], "existing-admin")
+            self.assertIsNotNone(session_table)
+
     def test_homepage_serves_static_ui_with_security_headers(self):
         connection = HTTPConnection(self.host, self.port)
         connection.request("GET", "/")
@@ -124,6 +148,25 @@ class CMMSTest(unittest.TestCase):
         self.assertEqual(status, 403)
         status, _, _ = self.request("GET", "/api/users", cookie=cookie)
         self.assertEqual(status, 403)
+
+    def test_logout_revokes_the_server_side_session(self):
+        cookie, csrf = self.authenticate()
+        status, _, _ = self.request("GET", "/api/assets", cookie=cookie)
+        self.assertEqual(status, 200)
+
+        status, _, _ = self.request("POST", "/api/logout", {}, cookie, csrf)
+        self.assertEqual(status, 200)
+        status, response, _ = self.request("GET", "/api/assets", cookie=cookie)
+        self.assertEqual(status, 401)
+        self.assertEqual(response["error"], "Authentication required")
+
+    def test_expired_server_side_session_is_rejected(self):
+        cookie, _ = self.authenticate()
+        with app.connect_db(self.db_path) as db:
+            db.execute("UPDATE sessions SET expires_at=0 WHERE username='admin'")
+        status, response, _ = self.request("GET", "/api/assets", cookie=cookie)
+        self.assertEqual(status, 401)
+        self.assertEqual(response["error"], "Authentication required")
 
     def test_work_order_inventory_audit_and_downtime_report(self):
         cookie, csrf = self.authenticate()
