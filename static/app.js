@@ -24,7 +24,7 @@ const text = {
     add_part_row: "Add another part", remove_part: "Remove",
     invalid_part_quantity: "Choose a positive whole-number quantity for each selected part.",
     administrator: "Administrator", biomedical_engineer: "Biomedical engineer", technician: "Technician", department_head: "Department head",
-    last_maintenance: "Last maintenance"
+    last_maintenance: "Last maintenance", risk_analysis: "Equipment risk indicators", assess_risk: "Assess maintenance risk", risk_score: "Indicator score", risk_band: "Risk band", risk_limited: "Limited data", risk_method: "Rule-based indicator—not a failure probability."
   },
   ar: {
     subtitle: "صيانة الأجهزة الطبية الحيوية", logout: "تسجيل الخروج", welcome: "نظام إدارة صيانة الأجهزة الطبية",
@@ -51,7 +51,7 @@ const text = {
     add_part_row: "إضافة قطعة أخرى", remove_part: "إزالة",
     invalid_part_quantity: "أدخل كمية صحيحة موجبة لكل قطعة محددة.",
     administrator: "مسؤول النظام", biomedical_engineer: "مهندس أجهزة طبية", technician: "فني", department_head: "رئيس القسم",
-    last_maintenance: "آخر صيانة"
+    last_maintenance: "آخر صيانة", risk_analysis: "مؤشرات مخاطر الأجهزة", assess_risk: "تحليل مخاطر الصيانة", risk_score: "درجة المؤشر", risk_band: "مستوى الخطورة", risk_limited: "بيانات محدودة", risk_method: "مؤشر قائم على قواعد وليس احتمالاً للعطل."
   }
 };
 
@@ -110,7 +110,27 @@ async function loadTab(tab = currentTab) {
       view.innerHTML = `<div class="section-heading"><h2>${t("assets")}</h2></div>
         ${assetForm}
         <h3>${t("equipment")}</h3>${table([t("tag"), t("equipment"), t("category"), t("department"), t("location"), t("risk")], assets.map((a) => [a.asset_tag, a.name, a.category, a.department, a.location, a.risk_level]))}
-        ${user.role === "department_head" ? "" : `<h3>${t("next_pm")}</h3>${table([t("tag"), t("equipment"), t("due")], recommendations.map((r) => [r.asset_tag, r.name, `${r.due_date} (${r.status})`]))}`}`;
+        ${user.role === "department_head" ? "" : `<h3>${t("next_pm")}</h3>${table([t("tag"), t("equipment"), t("due")], recommendations.map((r) => [r.asset_tag, r.name, `${r.due_date} (${r.status})`]))}`}
+        ${user.role === "department_head" ? "" : `<h3>${t("risk_analysis")}</h3><div id="risk-assessments">${assets.filter((a) => a.active).map((a) => `<div class="risk-row"><span>${escapeHtml(a.asset_tag)} — ${escapeHtml(a.name)}</span><button type="button" class="secondary" data-risk-asset="${a.id}">${t("assess_risk")}</button><div id="risk-result-${a.id}" aria-live="polite"></div></div>`).join("")}</div>`}`;
+      $("#risk-assessments")?.addEventListener("click", async (event) => {
+        const button = event.target.closest("[data-risk-asset]");
+        if (!button) return;
+        const assetId = button.dataset.riskAsset;
+        const target = document.getElementById("risk-result-" + assetId);
+        button.disabled = true;
+        try {
+          const result = await request("/api/ai/risk?asset_id=" + encodeURIComponent(assetId));
+          const assessment = result.assessment;
+          target.innerHTML = "<p><strong>" + t("risk_band") + ": " + escapeHtml(assessment.risk_band) + " · " + t("risk_score") + ": " + assessment.indicator_score + "/100</strong></p>" +
+            "<p>" + t("risk_method") + " " + (assessment.data_sufficiency === "limited" ? t("risk_limited") : "") + "</p>" +
+            "<ul>" + assessment.factors.map((factor) => "<li>" + escapeHtml(factor.detail) + "</li>").join("") + "</ul>" +
+            "<small>" + assessment.limitations.map(escapeHtml).join(" ") + "</small>";
+        } catch (error) {
+          target.textContent = error.message;
+        } finally {
+          button.disabled = false;
+        }
+      });
       $("#asset-form")?.addEventListener("submit", async (event) => {
         event.preventDefault();
         const data = Object.fromEntries(new FormData(event.currentTarget));
