@@ -228,6 +228,34 @@ class CMMSTest(unittest.TestCase):
         _, recommendations, _ = self.request("GET", "/api/recommendations", cookie=cookie)
         self.assertFalse(any(item["asset_id"] == asset_id for item in recommendations["recommendations"]))
 
+    def test_qr_print_request_records_requester_and_admin_workflow(self):
+        cookie, csrf = self.authenticate()
+        asset_id = self.create_asset(cookie, csrf, "QR-001")
+        status, request, _ = self.request(
+            "POST", "/api/qr-requests",
+            {"asset_id": asset_id, "quantity": 3, "priority": "urgent"},
+            cookie, csrf,
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(request["requester"], "admin")
+        status, queue, _ = self.request("GET", "/api/qr-requests", cookie=cookie)
+        self.assertEqual(status, 200)
+        item = next(row for row in queue["requests"] if row["id"] == request["id"])
+        self.assertEqual(item["requester"], "admin")
+        self.assertEqual(item["quantity"], 3)
+        self.assertEqual(item["status"], "pending")
+        status, _, _ = self.request("PATCH", "/api/qr-requests/" + str(request["id"]), {"action": "approve"}, cookie, csrf)
+        self.assertEqual(status, 200)
+        status, _, _ = self.request("PATCH", "/api/qr-requests/" + str(request["id"]), {"action": "start"}, cookie, csrf)
+        self.assertEqual(status, 200)
+        status, _, _ = self.request("PATCH", "/api/qr-requests/" + str(request["id"]), {"action": "printed"}, cookie, csrf)
+        self.assertEqual(status, 200)
+        status, queue, _ = self.request("GET", "/api/qr-requests", cookie=cookie)
+        item = next(row for row in queue["requests"] if row["id"] == request["id"])
+        self.assertEqual(item["status"], "printed")
+        self.assertEqual(item["printed_by"], "admin")
+        self.assertEqual(item["reprint_count"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()
