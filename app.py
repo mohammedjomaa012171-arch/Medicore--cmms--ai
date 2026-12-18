@@ -769,6 +769,47 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                         db.execute("UPDATE users SET department=?, role=? WHERE username=?", (department, role, username))
                         add_audit(db, actor["username"], "assign_department", "user", username, {"department": department, "role": role})
                     self.send_json(200, {"username": username, "role": role, "department": department})
+                elif path.startswith("/api/qr-requests/"):
+                    _, user = self.require_session()
+                    request_id = int(path.rsplit("/", 1)[1])
+                    body = self.read_json()
+                    action = body.get("action")
+                    if user["role"] != "administrator":
+                        raise PermissionError("Only an administrator can approve or complete QR printing")
+                    with connect_db(db_path) as db:
+                        item = db.execute("SELECT * FROM qr_print_requests WHERE id=?", (request_id,)).fetchone()
+                        if not item:
+                            raise LookupError("QR print request not found")
+                        now = utc_now()
+                        if action == "approve" and item["status"] == "pending":
+                            db.execute(
+                                "UPDATE qr_print_requests SET status='approved', approved_by=?, updated_at=? WHERE id=?",
+                                (user["username"], now, request_id),
+                            )
+                        elif action == "start" and item["status"] == "approved":
+                            db.execute(
+                                "UPDATE qr_print_requests SET status='printing', updated_at=? WHERE id=?",
+                                (now, request_id),
+                            )
+                        elif action == "printed" and item["status"] in ("approved", "printing", "printed"):
+                            reprints = item["reprint_count"] + (1 if item["status"] == "printed" else 0)
+                            db.execute(
+                                """UPDATE qr_print_requests SET status='printed', printed_by=?, printed_at=?,
+                                   reprint_count=?, updated_at=? WHERE id=?""",
+                                (user["username"], now, reprints, now, request_id),
+                            )
+                        elif action == "reject" and item["status"] == "pending":
+                            db.execute(
+                                "UPDATE qr_print_requests SET status='rejected', approved_by=?, updated_at=? WHERE id=?",
+                                (user["username"], now, request_id),
+                            )
+                        else:
+                            raise ValueError("Action is not valid for the current request status")
+                        add_audit(
+                            db, user["username"], action, "qr_print_request", request_id,
+                            {"previous_status": item["status"]},
+                        )
+                    self.send_json(200, {"id": request_id, "action": action})
                 elif path.startswith("/api/work-orders/"):
                     _, user = self.require_session("work_orders:write")
                     order_id = int(path.rsplit("/", 1)[1])
