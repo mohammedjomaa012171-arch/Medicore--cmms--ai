@@ -141,6 +141,53 @@ class CMMSTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertFalse(any(order.get("asset_tag") == "ICU-ONLY" for order in orders["work_orders"]))
 
+    def test_cross_department_reads_and_mutations_are_blocked(self):
+        admin_cookie, admin_csrf = self.authenticate()
+        status, asset, _ = self.request(
+            "POST", "/api/assets",
+            {"asset_tag": "ICU-SECURE", "name": "ICU Ventilator", "category": "Ventilator", "department": "ICU", "pm_interval_days": 30},
+            admin_cookie, admin_csrf,
+        )
+        self.assertEqual(status, 201)
+        status, part, _ = self.request(
+            "POST", "/api/parts",
+            {"sku": "ICU-FILTER", "name": "Ventilator filter", "quantity_on_hand": 4, "department": "ICU"},
+            admin_cookie, admin_csrf,
+        )
+        self.assertEqual(status, 201)
+        status, order, _ = self.request(
+            "POST", "/api/work-orders",
+            {"asset_id": asset["id"], "kind": "corrective", "description": "ICU service"},
+            admin_cookie, admin_csrf,
+        )
+        self.assertEqual(status, 201)
+
+        head_cookie, head_csrf = self.authenticate("head", "department head password")
+        for path, key, collection in (
+            ("/api/assets", "assets", "asset_tag"),
+            ("/api/work-orders", "work_orders", "asset_tag"),
+            ("/api/parts", "parts", "sku"),
+        ):
+            status, payload, _ = self.request("GET", path, cookie=head_cookie)
+            self.assertEqual(status, 200)
+            self.assertFalse(any(
+                row.get(collection) in ("ICU-SECURE", "ICU-FILTER")
+                for row in payload[key]
+            ))
+        status, report, _ = self.request("GET", "/api/reports", cookie=head_cookie)
+        self.assertEqual(status, 200)
+        self.assertFalse(any(row["asset_tag"] == "ICU-SECURE" for row in report["by_asset"]))
+        status, _, _ = self.request(
+            "PATCH", f"/api/work-orders/{order['id']}",
+            {"status": "in_progress", "downtime_minutes": 0}, head_cookie, head_csrf,
+        )
+        self.assertEqual(status, 404)
+        status, _, _ = self.request(
+            "PATCH", f"/api/parts/{part['id']}",
+            {"quantity_delta": 1}, head_cookie, head_csrf,
+        )
+        self.assertEqual(status, 403)
+
     def test_unassigned_non_admin_account_fails_closed(self):
         with app.connect_db(self.db_path) as db:
             db.execute(
