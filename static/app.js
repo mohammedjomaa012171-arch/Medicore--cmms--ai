@@ -102,6 +102,9 @@ async function loadTab(tab = currentTab) {
         user.role === "department_head" ? Promise.resolve({ recommendations: [] }) : request("/api/recommendations")
       ]);
       const { assets } = assetResponse;
+      const deepLinkTag = new URLSearchParams(window.location.search).get("asset_tag");
+      const deepLinkedAsset = deepLinkTag ? assets.find((asset) => asset.asset_tag === deepLinkTag) : null;
+      if (deepLinkedAsset) showMessage((locale === "ar" ? "تم الوصول من QR إلى: " : "QR equipment: ") + deepLinkedAsset.asset_tag + " — " + deepLinkedAsset.name);
       const { recommendations } = recommendationResponse;
       const assetForm = canWrite("assets") ? `<form id="asset-form" class="grid">${field("asset_tag", t("asset_tag"))}${field("name", t("equipment_name"))}${field("category", t("category"))}${field("department", t("department"))}
         ${field("manufacturer", t("manufacturer"), "text", false)}${field("model", t("model"), "text", false)}${field("serial_number", t("serial"), "text", false)}${field("location", t("location"), "text", false)}
