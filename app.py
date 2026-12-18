@@ -273,13 +273,19 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                         assets = [asset for asset in assets if asset["active"]]
                     self.send_json(200, {"assets": assets})
                 elif path == "/api/work-orders":
-                    self.require_session("work_orders:read")
+                    _, user = self.require_session("work_orders:read")
                     query = parse_qs(urlparse(self.path).query)
                     sql = "SELECT w.*, a.asset_tag, a.name AS asset_name FROM work_orders w JOIN assets a ON a.id=w.asset_id"
+                    filters: list[str] = []
                     params: list[object] = []
+                    if user["role"] != "administrator":
+                        filters.append("a.department=?")
+                        params.append(user["department"])
                     if query.get("asset_id"):
-                        sql += " WHERE w.asset_id=?"
+                        filters.append("w.asset_id=?")
                         params.append(query["asset_id"][0])
+                    if filters:
+                        sql += " WHERE " + " AND ".join(filters)
                     sql += " ORDER BY w.created_at DESC"
                     with connect_db(db_path) as db:
                         rows = db.execute(sql, params).fetchall()
@@ -300,20 +306,25 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                             rows = db.execute("SELECT * FROM parts WHERE department=? ORDER BY name", (user["department"],)).fetchall()
                     self.send_json(200, {"parts": [dict(row) for row in rows]})
                 elif path == "/api/reports":
-                    self.require_session("reports:read")
+                    _, user = self.require_session("reports:read")
                     with connect_db(db_path) as db:
+                        where = "" if user["role"] == "administrator" else " WHERE a.department=?"
+                        params = () if user["role"] == "administrator" else (user["department"],)
                         summary = db.execute(
                             """SELECT COUNT(*) AS work_orders,
-                               COALESCE(SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END),0) AS completed,
-                               COALESCE(SUM(downtime_minutes),0) AS downtime_minutes
-                               FROM work_orders"""
+                               COALESCE(SUM(CASE WHEN w.status='completed' THEN 1 ELSE 0 END),0) AS completed,
+                               COALESCE(SUM(w.downtime_minutes),0) AS downtime_minutes
+                               FROM work_orders w JOIN assets a ON a.id=w.asset_id""" + where, params
                         ).fetchone()
-                        by_kind = db.execute("SELECT kind, COUNT(*) AS count FROM work_orders GROUP BY kind").fetchall()
+                        by_kind = db.execute(
+                            "SELECT w.kind, COUNT(*) AS count FROM work_orders w JOIN assets a ON a.id=w.asset_id" + where + " GROUP BY w.kind", params
+                        ).fetchall()
                         by_asset = db.execute(
                             """SELECT a.asset_tag, a.name, COUNT(w.id) AS work_orders,
                                COALESCE(SUM(w.downtime_minutes),0) AS downtime_minutes
-                               FROM assets a LEFT JOIN work_orders w ON w.asset_id=a.id
-                               GROUP BY a.id ORDER BY downtime_minutes DESC, a.asset_tag"""
+                               FROM assets a LEFT JOIN work_orders w ON w.asset_id=a.id""" +
+                               ("" if user["role"] == "administrator" else " WHERE a.department=?") +
+                               " GROUP BY a.id ORDER BY downtime_minutes DESC, a.asset_tag", params
                         ).fetchall()
                     self.send_json(200, {
                         "summary": dict(summary),
@@ -506,10 +517,11 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                     name = self.required_text(body, "name", 160)
                     quantity = self.integer(body, "quantity_on_hand", minimum=0)
                     minimum = self.integer(body, "minimum_quantity", minimum=0, default=0)
+                    part_department = self.required_text(body, "department", 120) if user["role"] == "administrator" else user["department"]
                     with connect_db(db_path) as db:
                         cursor = db.execute(
                             "INSERT INTO parts(sku,name,quantity_on_hand,minimum_quantity,unit,department,created_at) VALUES (?,?,?,?,?,?,?)",
-                            (sku, name, quantity, minimum, self.optional_text(body, "unit", 40) or "piece", user["department"], utc_now()),
+                            (sku, name, quantity, minimum, self.optional_text(body, "unit", 40) or "piece", part_department, utc_now()),
                         )
                         part_id = cursor.lastrowid
                         add_audit(db, user["username"], "create", "part", part_id, {"sku": sku})
