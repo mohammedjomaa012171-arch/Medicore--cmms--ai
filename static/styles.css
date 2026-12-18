@@ -35,3 +35,11 @@ footer { max-width: 1120px; margin: 2rem auto; padding: 0 1rem; font-size: .85re
 [hidden] { display: none !important; }
 html[dir="rtl"] .topbar { direction: rtl; }
 @media (max-width: 640px) { .welcome-row { align-items: flex-start; flex-direction: column; } .part-row { grid-template-columns: 1fr; } main { margin-top: 1rem; } }
+
+.hint { margin: 0; font-size: .9rem; color: #587082; }
+.status { display: inline-block; border-radius: 999px; padding: .3rem .7rem; background: #e8f4ed; color: #17633c; font-size: .85rem; }
+@media print {
+  body { background: white; }
+  .topbar, main > :not(#app-panel), #app-panel > :not(#view), #view > :not(.printable-label), footer { display: none !important; }
+  .printable-label { border: 1px solid #111; padding: 8mm; width: 60mm; color: #111; }
+}
