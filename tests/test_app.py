@@ -17,12 +17,12 @@ class CMMSTest(unittest.TestCase):
         app.initialize_database(cls.db_path)
         with app.connect_db(cls.db_path) as db:
             db.execute(
-                "INSERT INTO users(username,password_hash,role,created_at) VALUES (?,?,?,?)",
+                "INSERT INTO users(username,password_hash,role,department,created_at) VALUES (?,?,?,?,?)",
                 ("admin", app.hash_password("correct horse battery staple"), "administrator", app.utc_now()),
             )
             db.execute(
                 "INSERT INTO users(username,password_hash,role,created_at) VALUES (?,?,?,?)",
-                ("head", app.hash_password("department head password"), "department_head", app.utc_now()),
+                ("head", app.hash_password("department head password"), "department_head", "Ward", app.utc_now()),
             )
         cls.server = app.create_server(cls.db_path, b"test-signing-key-with-at-least-32-bytes", port=0)
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
@@ -125,6 +125,32 @@ class CMMSTest(unittest.TestCase):
         status, _, _ = self.request("GET", "/api/users", cookie=cookie)
         self.assertEqual(status, 403)
 
+    def test_department_head_cannot_read_other_department_assets_or_orders(self):
+        admin_cookie, admin_csrf = self.authenticate()
+        status, _, _ = self.request(
+            "POST", "/api/assets",
+            {"asset_tag": "ICU-ONLY", "name": "ICU Monitor", "category": "Monitor", "department": "ICU", "pm_interval_days": 30},
+            admin_cookie, admin_csrf,
+        )
+        self.assertEqual(status, 201)
+        head_cookie, _ = self.authenticate("head", "department head password")
+        status, assets, _ = self.request("GET", "/api/assets", cookie=head_cookie)
+        self.assertEqual(status, 200)
+        self.assertFalse(any(asset["asset_tag"] == "ICU-ONLY" for asset in assets["assets"]))
+        status, orders, _ = self.request("GET", "/api/work-orders", cookie=head_cookie)
+        self.assertEqual(status, 200)
+        self.assertFalse(any(order.get("asset_tag") == "ICU-ONLY" for order in orders["work_orders"]))
+
+    def test_unassigned_non_admin_account_fails_closed(self):
+        with app.connect_db(self.db_path) as db:
+            db.execute(
+                "INSERT INTO users(username,password_hash,role,department,created_at) VALUES (?,?,?,?,?)",
+                ("unassigned", app.hash_password("unassigned account password"), "technician", "", app.utc_now()),
+            )
+        cookie, _ = self.authenticate("unassigned", "unassigned account password")
+        status, _, _ = self.request("GET", "/api/assets", cookie=cookie)
+        self.assertEqual(status, 403)
+
     def test_work_order_inventory_audit_and_downtime_report(self):
         cookie, csrf = self.authenticate()
         status, asset, _ = self.request(
@@ -134,7 +160,7 @@ class CMMSTest(unittest.TestCase):
         )
         self.assertEqual(status, 201)
         asset_id = asset["id"]
-        _, part, _ = self.request("POST", "/api/parts", {"sku": "FUSE-1", "name": "Fuse", "quantity_on_hand": 3, "minimum_quantity": 1}, cookie, csrf)
+        _, part, _ = self.request("POST", "/api/parts", {"sku": "FUSE-1", "name": "Fuse", "quantity_on_hand": 3, "minimum_quantity": 1, "department": "Ward"}, cookie, csrf)
         status, order, _ = self.request(
             "POST", "/api/work-orders",
             {"asset_id": asset_id, "kind": "corrective", "description": "Replace fuse", "parts_used": [{"part_id": part["id"], "quantity": 1}]},
@@ -172,7 +198,7 @@ class CMMSTest(unittest.TestCase):
     def test_insufficient_parts_roll_back_work_order(self):
         cookie, csrf = self.authenticate()
         asset_id = self.create_asset(cookie, csrf, "ROLLBACK")
-        _, part, _ = self.request("POST", "/api/parts", {"sku": "ROLLBACK-PART", "name": "Test part", "quantity_on_hand": 1}, cookie, csrf)
+        _, part, _ = self.request("POST", "/api/parts", {"sku": "ROLLBACK-PART", "name": "Test part", "quantity_on_hand": 1, "department": "Ward"}, cookie, csrf)
         status, _, _ = self.request(
             "POST", "/api/work-orders",
             {"asset_id": asset_id, "kind": "corrective", "description": "Insufficient parts", "parts_used": [{"part_id": part["id"], "quantity": 100}]},
