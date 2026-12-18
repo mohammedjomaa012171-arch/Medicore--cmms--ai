@@ -1,6 +1,6 @@
 # MediCore Biomedical CMMS
 
-A small, dependency-free starter application for hospital biomedical equipment maintenance. It provides an equipment register, preventive/corrective work orders, maintenance history, spare-parts stock, downtime summaries, four staff roles, Arabic/English UI direction switching, signed sessions, CSRF protection, audit events, and maintenance-only recommendations.
+A small, dependency-free starter application for hospital biomedical equipment maintenance. It provides an equipment register, preventive/corrective work orders, maintenance history, spare-parts stock, downtime summaries, four staff roles, department-scoped data isolation, Arabic/English UI direction switching, signed sessions, CSRF protection, audit events, and maintenance-only recommendations.
 
 > **Safety boundary:** Recommendations only help staff identify preventive maintenance due dates. They do not assess patients, prescribe treatment, or make clinical decisions. Qualified hospital staff remain responsible for maintenance and clinical safety decisions. Do not enter patient data.
 
@@ -13,7 +13,7 @@ Browser (static HTML/CSS/JS, English LTR / Arabic RTL)
                  │ same-origin JSON over HTTP
 Python standard-library HTTP server (app.py)
    ├── Authentication: PBKDF2-SHA256 password hashes, HMAC-signed 8-hour cookie
-   ├── Authorization: role-to-permission matrix enforced on each API route
+   ├── Authorization: role-to-permission matrix plus server-side department scoping on data queries
    ├── Request integrity: pre-login and session CSRF tokens; restrictive headers
    ├── Maintenance domain: equipment, work orders, used parts, PM due advisories
    └── SQLite persistence: foreign keys, stock/work-order transactions, audit log
@@ -63,10 +63,10 @@ All API responses are JSON. Mutating authenticated requests require `X-CSRF-Toke
 | Method / route | Purpose |
 | --- | --- |
 | `GET /api/csrf`, `POST /api/login`, `POST /api/logout`, `GET /api/session` | Authentication/session lifecycle |
-| `GET/POST /api/users` | Administrator lists users and creates accounts for the supported roles |
+| `GET/POST /api/users`, `PATCH /api/users/{username}` | Administrator lists users, creates accounts, and assigns staff departments |
 | `GET/POST /api/assets` | Equipment register |
 | `GET/POST /api/work-orders`, `PATCH /api/work-orders/{id}` | PM/CM work tracking, history, completion and downtime |
-| `GET/POST /api/parts`, `PATCH /api/parts/{id}` | Stock register and signed quantity adjustments |
+| `GET/POST /api/parts`, `PATCH /api/parts/{id}` | Department-scoped stock register, signed quantity adjustments, and administrator department assignment |
 | `GET /api/reports` | Work-order totals, completion totals, kind breakdown, and downtime by asset |
 | `GET /api/recommendations` | PM due-date maintenance advisories only |
 | `GET /api/audit` | Latest audit events (administrator only) |
@@ -75,4 +75,4 @@ To create a work order that consumes inventory, include `parts_used: [{"part_id"
 
 ## Production follow-up
 
-Before using this beyond a controlled prototype, add deployment-grade rate limiting and account recovery, stronger session lifecycle/rotation controls, TLS and operational secret management, backups and migrations, audit retention/immutability controls, richer authorization tests, monitoring, and a formal hospital security/privacy review. Confirm applicable regulatory and biomedical engineering requirements. This MVP is not certified clinical software.
+Non-administrator accounts are restricted to their assigned department on equipment, work orders, parts, reports, and maintenance advisories. Existing accounts and legacy parts receive an empty department during migration and must be assigned by an administrator before use. This is application-layer enforcement over SQLite, not database-native row-level security. See `docs/SECURITY_DEPARTMENT_AUTHORIZATION.md` for the security model and release gates. Before using this beyond a controlled prototype, add deployment-grade rate limiting and account recovery, stronger session lifecycle/rotation controls, TLS and operational secret management, backups and migrations, audit retention/immutability controls, monitoring, and a formal hospital security/privacy review. Confirm applicable regulatory and biomedical engineering requirements. This MVP is not certified clinical software.
