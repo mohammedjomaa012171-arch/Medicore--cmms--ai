@@ -15,6 +15,7 @@ const text = {
     low_stock: "Low stock", total_orders: "Total work orders", done_orders: "Completed orders",
     downtime_total: "Recorded downtime (minutes)", login_failed: "Sign in failed. Check your credentials.",
     forbidden: "This account cannot access that section.", empty: "No records yet.", language: "العربية",
+    previous_page: "Previous", next_page: "Next", showing_records: "Showing",
     preventive: "Preventive", corrective: "Corrective", low: "Low", medium: "Medium", high: "High", urgent: "Urgent", cancelled: "Cancelled",
     manufacturer: "Manufacturer", model: "Model", serial: "Serial number", location: "Location",
     adjust: "Adjust", delta: "Quantity change (+/-)", parts_used: "Parts used",
@@ -42,6 +43,7 @@ const text = {
     low_stock: "مخزون منخفض", total_orders: "إجمالي أوامر العمل", done_orders: "الأوامر المكتملة",
     downtime_total: "إجمالي التوقف المسجل (دقائق)", login_failed: "تعذر تسجيل الدخول. تحقق من بيانات الاعتماد.",
     forbidden: "هذا الحساب غير مخوّل للوصول إلى هذا القسم.", empty: "لا توجد سجلات بعد.", language: "English",
+    previous_page: "السابق", next_page: "التالي", showing_records: "عرض",
     preventive: "وقائية", corrective: "تصحيحية", low: "منخفضة", medium: "متوسطة", high: "عالية", urgent: "عاجلة", cancelled: "ملغى",
     manufacturer: "الشركة المصنعة", model: "الطراز", serial: "الرقم التسلسلي", location: "الموقع",
     adjust: "تعديل", delta: "تغيير الكمية (+/-)", parts_used: "قطع مستخدمة",
@@ -59,6 +61,8 @@ let locale = localStorage.getItem("cmms-locale") === "ar" ? "ar" : "en";
 let csrfToken = "";
 let user = null;
 let currentTab = "assets";
+const PAGE_SIZE = 50;
+const pageOffsets = {};
 const $ = (selector) => document.querySelector(selector);
 const t = (key) => text[locale][key] || key;
 
@@ -76,6 +80,39 @@ async function request(path, options = {}) {
   const body = await response.json();
   if (!response.ok) throw Object.assign(new Error(body.error || "Request failed"), { status: response.status });
   return body;
+}
+
+async function requestAllPages(path, key) {
+  const items = [];
+  let offset = 0;
+  while (true) {
+    const page = await request(`${path}?limit=${PAGE_SIZE}&offset=${offset}`);
+    items.push(...page[key]);
+    if (!page.pagination.has_more) return items;
+    offset += page.pagination.limit;
+  }
+}
+
+function paginationControls(listKey, pagination) {
+  if (!pagination || (pagination.total <= pagination.limit && pagination.offset === 0)) return "";
+  const first = pagination.total === 0 ? 0 : pagination.offset + 1;
+  const last = Math.min(pagination.offset + pagination.limit, pagination.total);
+  return `<nav class="pagination" aria-label="${t("showing_records")}">
+    <span>${t("showing_records")} ${first}–${last} / ${pagination.total}</span>
+    <button type="button" class="secondary" data-page-list="${listKey}" data-page-action="previous" ${pagination.offset === 0 ? "disabled" : ""}>${t("previous_page")}</button>
+    <button type="button" class="secondary" data-page-list="${listKey}" data-page-action="next" ${pagination.has_more ? "" : "disabled"}>${t("next_page")}</button>
+  </nav>`;
+}
+
+function bindPagination(view) {
+  view.querySelectorAll("[data-page-list]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const listKey = button.dataset.pageList;
+      const offset = pageOffsets[listKey] || 0;
+      pageOffsets[listKey] = Math.max(0, offset + (button.dataset.pageAction === "next" ? PAGE_SIZE : -PAGE_SIZE));
+      await loadTab(currentTab);
+    });
+  });
 }
 
 function showMessage(message, error = false) {
@@ -98,7 +135,7 @@ async function loadTab(tab = currentTab) {
   try {
     if (tab === "assets") {
       const [assetResponse, recommendationResponse] = await Promise.all([
-        request("/api/assets"),
+        request(`/api/assets?limit=${PAGE_SIZE}&offset=${pageOffsets.assets || 0}`),
         user.role === "department_head" ? Promise.resolve({ recommendations: [] }) : request("/api/recommendations")
       ]);
       const { assets } = assetResponse;
@@ -110,20 +147,22 @@ async function loadTab(tab = currentTab) {
       view.innerHTML = `<div class="section-heading"><h2>${t("assets")}</h2></div>
         ${assetForm}
         <h3>${t("equipment")}</h3>${table([t("tag"), t("equipment"), t("category"), t("department"), t("location"), t("risk")], assets.map((a) => [a.asset_tag, a.name, a.category, a.department, a.location, a.risk_level]))}
+        ${paginationControls("assets", assetResponse.pagination)}
         ${user.role === "department_head" ? "" : `<h3>${t("next_pm")}</h3>${table([t("tag"), t("equipment"), t("due")], recommendations.map((r) => [r.asset_tag, r.name, `${r.due_date} (${r.status})`]))}`}`;
       $("#asset-form")?.addEventListener("submit", async (event) => {
         event.preventDefault();
         const data = Object.fromEntries(new FormData(event.currentTarget));
         data.pm_interval_days = Number(data.pm_interval_days);
-        try { await request("/api/assets", { method: "POST", body: JSON.stringify(data) }); showMessage(t("save")); await loadTab("assets"); }
+        try { await request("/api/assets", { method: "POST", body: JSON.stringify(data) }); pageOffsets.assets = 0; showMessage(t("save")); await loadTab("assets"); }
         catch (error) { showMessage(error.message, true); }
       });
     } else if (tab === "work-orders") {
-      const [{ work_orders: orders }, { assets }, partResponse] = await Promise.all([
-        request("/api/work-orders"), request("/api/assets"),
-        canWrite("work_orders") ? request("/api/parts") : Promise.resolve({ parts: [] })
+      const [orderResponse, assets, parts] = await Promise.all([
+        request(`/api/work-orders?limit=${PAGE_SIZE}&offset=${pageOffsets["work-orders"] || 0}`),
+        requestAllPages("/api/assets", "assets"),
+        canWrite("work_orders") ? requestAllPages("/api/parts", "parts") : Promise.resolve([])
       ]);
-      const { parts } = partResponse;
+      const { work_orders: orders } = orderResponse;
       const orderForm = canWrite("work_orders") ? `<form id="order-form" class="grid">
         ${selectField("asset_id", t("asset"), assets.map((a) => [a.id, `${a.asset_tag} — ${a.name}`]))}
         ${selectField("kind", t("kind"), [["preventive", t("preventive")], ["corrective", t("corrective")]])}
@@ -131,7 +170,7 @@ async function loadTab(tab = currentTab) {
         ${field("description", t("description"))}<h3>${t("parts_used")}</h3><div id="parts-rows">${partsUsageRow(parts)}</div>
         <button id="add-part-row" type="button" class="secondary">${t("add_part_row")}</button><button type="submit">${t("create_order")}</button></form>` : "";
       view.innerHTML = `<h2>${t("work_orders")}</h2>${orderForm}
-        ${workOrdersTable(orders)}`;
+        ${workOrdersTable(orders)}${paginationControls("work-orders", orderResponse.pagination)}`;
       $("#order-form")?.addEventListener("submit", async (event) => {
         event.preventDefault();
         const data = Object.fromEntries(new FormData(event.currentTarget));
@@ -149,7 +188,7 @@ async function loadTab(tab = currentTab) {
           selectedParts.set(Number(partId), (selectedParts.get(Number(partId)) || 0) + quantity);
         }
         data.parts_used = [...selectedParts].map(([part_id, quantity]) => ({ part_id, quantity }));
-        try { await request("/api/work-orders", { method: "POST", body: JSON.stringify(data) }); showMessage(t("save")); await loadTab("work-orders"); }
+        try { await request("/api/work-orders", { method: "POST", body: JSON.stringify(data) }); pageOffsets["work-orders"] = 0; showMessage(t("save")); await loadTab("work-orders"); }
         catch (error) { showMessage(error.message, true); }
       });
       $("#add-part-row")?.addEventListener("click", () => $("#parts-rows").insertAdjacentHTML("beforeend", partsUsageRow(parts)));
@@ -167,17 +206,18 @@ async function loadTab(tab = currentTab) {
         });
       });
     } else if (tab === "parts") {
-      const { parts } = await request("/api/parts");
+      const partResponse = await request(`/api/parts?limit=${PAGE_SIZE}&offset=${pageOffsets.parts || 0}`);
+      const { parts } = partResponse;
       const partForm = canWrite("parts") ? `<form id="part-form" class="grid">
         ${field("sku", t("sku"))}${field("name", t("part_name"))}${field("quantity_on_hand", t("quantity"), "number")}${field("minimum_quantity", t("minimum"), "number")}
         <button type="submit">${t("add_part")}</button></form>` : "";
-      view.innerHTML = `<h2>${t("inventory")}</h2>${partForm}${partsTable(parts)}`;
+      view.innerHTML = `<h2>${t("inventory")}</h2>${partForm}${partsTable(parts)}${paginationControls("parts", partResponse.pagination)}`;
       $("#part-form")?.addEventListener("submit", async (event) => {
         event.preventDefault();
         const data = Object.fromEntries(new FormData(event.currentTarget));
         data.quantity_on_hand = Number(data.quantity_on_hand);
         data.minimum_quantity = Number(data.minimum_quantity);
-        try { await request("/api/parts", { method: "POST", body: JSON.stringify(data) }); showMessage(t("save")); await loadTab("parts"); }
+        try { await request("/api/parts", { method: "POST", body: JSON.stringify(data) }); pageOffsets.parts = 0; showMessage(t("save")); await loadTab("parts"); }
         catch (error) { showMessage(error.message, true); }
       });
       view.querySelectorAll("[data-part]").forEach((form) => form.addEventListener("submit", async (event) => {
@@ -190,17 +230,24 @@ async function loadTab(tab = currentTab) {
         } catch (error) { showMessage(error.message, true); }
       }));
     } else if (tab === "users") {
-      const [{ users }, { events }] = await Promise.all([request("/api/users"), request("/api/audit")]);
+      const [usersResponse, auditResponse] = await Promise.all([
+        request(`/api/users?limit=${PAGE_SIZE}&offset=${pageOffsets.users || 0}`),
+        request(`/api/audit?limit=${PAGE_SIZE}&offset=${pageOffsets.audit || 0}`)
+      ]);
+      const { users } = usersResponse;
+      const { events } = auditResponse;
       view.innerHTML = `<h2>${t("users")}</h2><form id="user-form" class="grid">
         ${field("username", t("username"))}${field("password", t("password"), "password")}
         ${selectField("role", t("role"), [["biomedical_engineer", t("biomedical_engineer")], ["technician", t("technician")], ["department_head", t("department_head")], ["administrator", t("administrator")]])}
         <button type="submit">${t("create_user")}</button></form>
         <h3>${t("users")}</h3>${table([t("username"), t("role")], users.map((person) => [person.username, t(person.role)]))}
-        <h3>${t("audit_log")}</h3>${table(["#", t("username"), t("action"), t("entity"), t("id"), t("utc")], events.map((event) => [event.id, event.actor || "—", event.action, event.entity, event.entity_id || "—", event.created_at]))}`;
+        ${paginationControls("users", usersResponse.pagination)}
+        <h3>${t("audit_log")}</h3>${table(["#", t("username"), t("action"), t("entity"), t("id"), t("utc")], events.map((event) => [event.id, event.actor || "—", event.action, event.entity, event.entity_id || "—", event.created_at]))}
+        ${paginationControls("audit", auditResponse.pagination)}`;
       $("#user-form").addEventListener("submit", async (event) => {
         event.preventDefault();
         const data = Object.fromEntries(new FormData(event.currentTarget));
-        try { await request("/api/users", { method: "POST", body: JSON.stringify(data) }); showMessage(t("save")); await loadTab("users"); }
+        try { await request("/api/users", { method: "POST", body: JSON.stringify(data) }); pageOffsets.users = 0; showMessage(t("save")); await loadTab("users"); }
         catch (error) { showMessage(error.message, true); }
       });
     } else {
@@ -213,6 +260,7 @@ async function loadTab(tab = currentTab) {
         <div class="metric">${t("corrective")}: ${by_kind.corrective || 0}</div></div>
         <h3>${t("downtime_by_asset")}</h3>${table([t("tag"), t("equipment"), t("total_orders"), t("downtime_total")], by_asset.map((item) => [item.asset_tag, item.name, item.work_orders, item.downtime_minutes]))}`;
     }
+    bindPagination(view);
     showMessage("");
   } catch (error) {
     view.innerHTML = `<p class="error">${escapeHtml(error.status === 403 ? t("forbidden") : error.message)}</p>`;

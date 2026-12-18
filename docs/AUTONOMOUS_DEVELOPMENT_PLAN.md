@@ -33,7 +33,7 @@ Before each implementation increment, record the existing functions and public i
 - [ ] Review session expiry, logout, cookie flags, secret handling, CSRF, and password policy; implement safe improvements with tests.
 - [ ] Add database backup/restore instructions and a tested backup/restore utility suitable for Windows.
 - [ ] Add migration/versioning strategy before any schema expansion.
-- [ ] Add bounded pagination for growing asset, work-order, inventory, and audit lists.
+- [x] Add bounded pagination for growing asset, work-order, inventory, user, and audit lists.
 
 ### P1 — Complete practical CMMS workflows
 - [ ] Asset lifecycle: edit, retire/decommission with history preserved, attachments/documents metadata, and search/filter.
@@ -78,6 +78,12 @@ Before each implementation increment, record the existing functions and public i
 - [x] This durable roadmap created.
 - [ ] No autonomous coding runtime has been activated by these instruction files alone.
 - [ ] No tests have been run as part of this bootstrap change.
+
+### Bounded management lists
+- [x] Added server-side count/limit/offset metadata with a default page of 50, maximum page size of 100, and capped offset for assets, work orders, parts, users, and audit events.
+- [x] Added bilingual previous/next navigation while retaining complete paged choices in work-order forms.
+- [x] Added route tests for page boundaries, ordering, active-asset filtering, and invalid pagination values.
+- [x] Documented that API clients must follow `has_more` and advance `offset`; full Python suite, compilation, JavaScript syntax, and whitespace checks passed (12 tests).
 
 ## Run completion report template
 - Completed:

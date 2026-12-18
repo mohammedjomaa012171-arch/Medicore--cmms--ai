@@ -19,7 +19,7 @@ Python standard-library HTTP server (app.py)
    └── SQLite persistence: foreign keys, stock/work-order transactions, audit log
 ```
 
-SQLite is appropriate for a local single-site demonstration and keeps setup simple. `app.py` owns HTTP/API and domain validation; `static/` is the bilingual presentation; `tests/` exercises the service over HTTP. The data model separates users, assets, work orders, parts, work-order part consumption, and append-only audit events. Stock deductions and work-order creation share one SQLite transaction so a failed part issue cannot leave a partial work order.
+SQLite is appropriate for a local single-site demonstration and keeps setup simple. `app.py` owns HTTP/API and domain validation; `static/` is the bilingual presentation; `tests/` exercises the service over HTTP. The data model separates users, assets, work orders, parts, work-order part consumption, and append-only audit events. Asset, work-order, parts, user, and audit list endpoints use bounded pages (default 50, maximum 100; maximum offset 1,000,000); the browser provides next/previous navigation. Stock deductions and work-order creation share one SQLite transaction so a failed part issue cannot leave a partial work order.
 
 | Role | MVP access |
 | --- | --- |
@@ -58,7 +58,7 @@ The tests cover password hashing, authentication and CSRF enforcement, role acce
 
 ## API outline
 
-All API responses are JSON. Mutating authenticated requests require `X-CSRF-Token` from `GET /api/session`.
+All API responses are JSON. Mutating authenticated requests require `X-CSRF-Token` from `GET /api/session`. The asset, work-order, parts, user, and audit list routes accept `limit` and `offset` query parameters and include a `pagination` object (`limit`, `offset`, `total`, `has_more`) alongside the existing top-level collection. Responses default to 50 records, allow at most 100 records per page, and reject offsets above 1,000,000. Clients that previously expected every record in one response must request subsequent pages, advancing `offset` by `limit` while `has_more` is true.
 
 | Method / route | Purpose |
 | --- | --- |
