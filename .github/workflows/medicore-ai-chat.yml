@@ -47,8 +47,8 @@ jobs:
             }
 
             const userText = process.env.USER_COMMENT
-              .replace(/@medicore-ai/g, "")
-              .replace(/\\/medicore/g, "")
+              .replace("@medicore-ai", "")
+              .replace("/medicore", "")
               .trim();
 
             const systemPrompt = [
