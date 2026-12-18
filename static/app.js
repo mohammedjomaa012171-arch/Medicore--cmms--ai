@@ -3,7 +3,7 @@ const text = {
     subtitle: "Biomedical equipment maintenance", logout: "Sign out", welcome: "Hospital Biomedical CMMS",
     login_hint: "Sign in with your hospital account.", username: "Username", password: "Password", sign_in: "Sign in",
     dashboard: "Maintenance dashboard", advisory_notice: "Maintenance suggestions are advisory only—not clinical decisions.",
-    assets: "Equipment", work_orders: "Work orders", inventory: "Spare parts", reports: "Reports",
+    assets: "Equipment", work_orders: "Work orders", inventory: "Spare parts", qr_labels: "QR labels & print station", reports: "Reports",
     footer: "Biomedical maintenance support only. Not a clinical record or decision-support system.",
     asset_tag: "Asset tag", equipment_name: "Equipment name", category: "Category", department: "Department",
     risk: "Risk level", pm_days: "PM interval (days)", add_equipment: "Register equipment", save: "Save",
@@ -30,7 +30,7 @@ const text = {
     subtitle: "صيانة الأجهزة الطبية الحيوية", logout: "تسجيل الخروج", welcome: "نظام إدارة صيانة الأجهزة الطبية",
     login_hint: "سجّل الدخول باستخدام حساب المستشفى.", username: "اسم المستخدم", password: "كلمة المرور", sign_in: "تسجيل الدخول",
     dashboard: "لوحة الصيانة", advisory_notice: "توصيات الصيانة إرشادية فقط وليست قرارات سريرية.",
-    assets: "الأجهزة", work_orders: "أوامر العمل", inventory: "قطع الغيار", reports: "التقارير",
+    assets: "الأجهزة", work_orders: "أوامر العمل", inventory: "قطع الغيار", qr_labels: "ملصقات QR ومحطة الطباعة", reports: "التقارير",
     footer: "دعم صيانة الأجهزة الطبية فقط. ليس سجلاً طبياً أو نظاماً لاتخاذ القرارات السريرية.",
     asset_tag: "رقم الأصل", equipment_name: "اسم الجهاز", category: "الفئة", department: "القسم",
     risk: "مستوى الخطورة", pm_days: "فترة الصيانة الوقائية (أيام)", add_equipment: "تسجيل جهاز", save: "حفظ",
@@ -189,6 +189,24 @@ async function loadTab(tab = currentTab) {
           await loadTab("parts");
         } catch (error) { showMessage(error.message, true); }
       }));
+    } else if (tab === "qr") {
+      const results = await Promise.all([request("/api/assets"), request("/api/qr-requests")]);
+      const assets = results[0].assets;
+      const printRequests = results[1].requests;
+      const opts = assets.map((a) => [a.id, a.asset_tag + " — " + a.name + " (" + a.department + ")"]);
+      const form = opts.length && ["administrator", "biomedical_engineer", "technician"].includes(user.role)
+        ? '<form id="qr-request-form" class="grid">' + selectField("asset_id", locale === "ar" ? "الجهاز" : "Equipment", opts) + field("quantity", locale === "ar" ? "عدد الملصقات" : "Label quantity", "number") + selectField("priority", locale === "ar" ? "الأولوية" : "Priority", [["normal", locale === "ar" ? "عادي" : "Normal"], ["urgent", locale === "ar" ? "عاجل" : "Urgent"]]) + '<p class="hint">' + (locale === "ar" ? "سيُسجل اسم مقدم الطلب تلقائياً من حساب الدخول." : "Requester is recorded automatically from the signed-in account.") + '</p><button type="submit">' + (locale === "ar" ? "إرسال طلب الطباعة" : "Submit print request") + "</button></form>" : "";
+      view.innerHTML = '<div class="section-heading"><h2>' + t("qr_labels") + '</h2><span class="status approved">' + (locale === "ar" ? "محطة طباعة المستشفى" : "Hospital print station") + "</span></div>" +
+        '<div class="notice">' + (locale === "ar" ? "ملصق مستهدف: PET صناعي + لاصق أكريليك دائم + طباعة Resin Thermal Transfer. اختبر التوافق مع مطهرات المستشفى قبل الشراء." : "Target: industrial PET + permanent acrylic adhesive + resin thermal transfer. Validate disinfectant compatibility before procurement.") + "</div>" +
+        "<h3>" + (locale === "ar" ? "طلب ملصقات جديدة" : "Request new labels") + "</h3>" + form + "<h3>" + (locale === "ar" ? "قائمة محطة الطباعة" : "Print station queue") + "</h3>" + qrRequestsTable(printRequests);
+      $("#qr-request-form")?.addEventListener("submit", async (event) => {
+        event.preventDefault(); const data = Object.fromEntries(new FormData(event.currentTarget)); data.asset_id = Number(data.asset_id); data.quantity = Number(data.quantity);
+        try { await request("/api/qr-requests", { method: "POST", body: JSON.stringify(data) }); showMessage(locale === "ar" ? "تم إرسال الطلب." : "Print request submitted."); await loadTab("qr"); } catch (error) { showMessage(error.message, true); }
+      });
+      view.querySelectorAll("[data-qr-action]").forEach((button) => button.addEventListener("click", async () => {
+        try { await request("/api/qr-requests/" + button.dataset.id, { method: "PATCH", body: JSON.stringify({ action: button.dataset.qrAction }) }); await loadTab("qr"); } catch (error) { showMessage(error.message, true); }
+      }));
+      view.querySelectorAll("[data-qr-print]").forEach((button) => button.addEventListener("click", () => window.open("/api/qr-requests/" + button.dataset.qrPrint + "/svg", "_blank", "noopener")));
     } else if (tab === "users") {
       const [{ users }, { events }] = await Promise.all([request("/api/users"), request("/api/audit")]);
       view.innerHTML = `<h2>${t("users")}</h2><form id="user-form" class="grid">
@@ -233,6 +251,19 @@ function partsUsageRow(parts) {
     <button class="secondary remove-part" type="button">${t("remove_part")}</button></div>`;
 }
 
+function qrRequestsTable(requests) {
+  if (!requests.length) return "<p>" + t("empty") + "</p>";
+  const labels = { pending: locale === "ar" ? "بانتظار الموافقة" : "Pending", approved: locale === "ar" ? "معتمد" : "Approved", printing: locale === "ar" ? "جارٍ الطباعة" : "Printing", printed: locale === "ar" ? "تمت الطباعة" : "Printed", rejected: locale === "ar" ? "مرفوض" : "Rejected" };
+  const rows = requests.map((item) => {
+    let actions = "";
+    if (user.role === "administrator" && item.status === "pending") actions += '<button data-qr-action="approve" data-id="' + item.id + '">' + (locale === "ar" ? "اعتماد" : "Approve") + '</button> <button class="secondary" data-qr-action="reject" data-id="' + item.id + '">' + (locale === "ar" ? "رفض" : "Reject") + "</button>";
+    if (["approved", "printing", "printed"].includes(item.status)) actions += '<button class="secondary" data-qr-print="' + item.id + '">' + (locale === "ar" ? "فتح QR للطباعة" : "Open QR for printing") + "</button>";
+    if (user.role === "administrator" && item.status === "approved") actions += ' <button data-qr-action="start" data-id="' + item.id + '">' + (locale === "ar" ? "بدء الطباعة" : "Start printing") + "</button>";
+    if (user.role === "administrator" && ["approved", "printing", "printed"].includes(item.status)) actions += ' <button data-qr-action="printed" data-id="' + item.id + '">' + (locale === "ar" ? "تأكيد الطباعة" : "Confirm printed") + "</button>";
+    return "<tr><td>#" + item.id + "</td><td>" + escapeHtml(item.requester) + "</td><td>" + escapeHtml(item.asset_tag + " — " + item.asset_name) + "</td><td>" + item.quantity + "</td><td>" + escapeHtml(labels[item.status] || item.status) + "</td><td>" + item.reprint_count + "</td><td>" + (actions || "—") + "</td></tr>";
+  }).join("");
+  return '<div class="table-wrap"><table><thead><tr><th>#</th><th>' + (locale === "ar" ? "مقدم الطلب" : "Requested by") + "</th><th>" + t("equipment") + "</th><th>" + (locale === "ar" ? "العدد" : "Qty") + "</th><th>" + t("status") + "</th><th>" + (locale === "ar" ? "إعادات الطباعة" : "Reprints") + '</th><th>' + (locale === "ar" ? "الإجراءات" : "Actions") + "</th></tr></thead><tbody>" + rows + "</tbody></table></div>";
+}
 function workOrdersTable(orders) {
   if (!orders.length) return `<p>${t("empty")}</p>`;
   const rows = orders.map((order) => {
@@ -272,7 +303,8 @@ async function enterApp(session) {
   document.querySelectorAll(".tabs button").forEach((button) => {
     const restrictedTo = {
       parts: ["administrator", "biomedical_engineer", "technician"],
-      reports: ["administrator", "biomedical_engineer", "department_head"]
+      reports: ["administrator", "biomedical_engineer", "department_head"],
+      qr: ["administrator", "biomedical_engineer", "technician", "department_head"]
     };
     if (button.dataset.tab === "users") {
       button.hidden = session.role !== "administrator";
