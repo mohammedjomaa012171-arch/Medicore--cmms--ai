@@ -367,7 +367,7 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                     if user["role"] != "administrator":
                         raise PermissionError("Only administrators can list users")
                     with connect_db(db_path) as db:
-                        rows = db.execute("SELECT username, role, created_at FROM users ORDER BY username").fetchall()
+                        rows = db.execute("SELECT username, role, department, created_at FROM users ORDER BY username").fetchall()
                     self.send_json(200, {"users": [dict(row) for row in rows]})
                 else:
                     self.send_json(404, {"error": "Not found"})
