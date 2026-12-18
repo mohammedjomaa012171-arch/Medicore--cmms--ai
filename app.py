@@ -563,6 +563,8 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                     body = self.read_json()
                     delta = self.integer(body, "quantity_delta", nonzero=True)
                     with connect_db(db_path) as db:
+                        if user["role"] != "administrator" and not db.execute("SELECT id FROM parts WHERE id=? AND department=?", (part_id, user["department"])).fetchone():
+                            raise LookupError("Part not found")
                         result = db.execute("UPDATE parts SET quantity_on_hand=quantity_on_hand+? WHERE id=? AND quantity_on_hand+?>=0 AND department=?", (delta, part_id, delta, user["department"])) if user["role"] != "administrator" else db.execute("UPDATE parts SET quantity_on_hand=quantity_on_hand+? WHERE id=? AND quantity_on_hand+?>=0", (delta, part_id, delta))
                         if result.rowcount != 1:
                             if not db.execute("SELECT id FROM parts WHERE id=?", (part_id,)).fetchone():
