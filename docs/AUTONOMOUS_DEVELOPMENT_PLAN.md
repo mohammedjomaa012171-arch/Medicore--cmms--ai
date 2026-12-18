@@ -4,6 +4,9 @@
 
 **Current repository baseline (verified from README and source-review document):** Python standard-library HTTP application, static bilingual UI, SQLite persistence, equipment register, PM/CM work orders, spare-parts stock, downtime reports, four roles, signed sessions, CSRF, audit events, and rule-based PM due advisories. No external AI model or predictive ML is currently implemented.
 
+## Non-negotiable feature-preservation gate
+Before each implementation increment, record the existing functions and public interfaces affected by the change. Preserve all of them. No existing screen, button/action, API route, role, permission, report, QR function, data field, table, test, or documented workflow may be removed, hidden, renamed, or silently changed. Use additive extensions and backward-compatible migrations. Inspect open PR branches as part of the baseline: PR #10 currently contains department-scoped authorization, QR print-request/approval/SVG workflows, and explainable maintenance-risk indicators; these must not be lost or overwritten. A change is not ready for review until regression tests demonstrate that prior workflows still work.
+
 ## Autonomous execution policy
 - The agent should select and complete the next safe, independent task, run checks, update this file, and continue within each available execution window.
 - Use bounded runs and durable checkpoints, not an infinite workflow loop.
