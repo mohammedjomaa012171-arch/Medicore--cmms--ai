@@ -162,7 +162,13 @@ class CMMSTest(unittest.TestCase):
         )
         self.assertEqual(status, 201)
 
+        with app.connect_db(self.db_path) as db:
+            db.execute(
+                "INSERT INTO users(username,password_hash,role,department,created_at) VALUES (?,?,?,?,?)",
+                ("ward-biomed", app.hash_password("ward biomedical account password"), "biomedical_engineer", "Ward", app.utc_now()),
+            )
         head_cookie, head_csrf = self.authenticate("head", "department head password")
+        biomed_cookie, biomed_csrf = self.authenticate("ward-biomed", "ward biomedical account password")
         for path, key, collection in (
             ("/api/assets", "assets", "asset_tag"),
             ("/api/work-orders", "work_orders", "asset_tag"),
@@ -175,6 +181,12 @@ class CMMSTest(unittest.TestCase):
             ))
         status, _, _ = self.request("GET", "/api/parts", cookie=head_cookie)
         self.assertEqual(status, 403)
+        status, scoped_parts, _ = self.request("GET", "/api/parts", cookie=biomed_cookie)
+        self.assertEqual(status, 200)
+        self.assertFalse(any(row["sku"] == "ICU-FILTER" for row in scoped_parts["parts"]))
+        status, recommendations, _ = self.request("GET", "/api/recommendations", cookie=biomed_cookie)
+        self.assertEqual(status, 200)
+        self.assertFalse(any(row["asset_tag"] == "ICU-SECURE" for row in recommendations["recommendations"]))
         status, report, _ = self.request("GET", "/api/reports", cookie=head_cookie)
         self.assertEqual(status, 200)
         self.assertFalse(any(row["asset_tag"] == "ICU-SECURE" for row in report["by_asset"]))
@@ -185,9 +197,9 @@ class CMMSTest(unittest.TestCase):
         self.assertEqual(status, 404)
         status, _, _ = self.request(
             "PATCH", f"/api/parts/{part['id']}",
-            {"quantity_delta": 1}, head_cookie, head_csrf,
+            {"quantity_delta": 1}, biomed_cookie, biomed_csrf,
         )
-        self.assertEqual(status, 403)
+        self.assertEqual(status, 404)
 
     def test_unassigned_non_admin_account_fails_closed(self):
         with app.connect_db(self.db_path) as db:
