@@ -192,7 +192,7 @@ class CMMSTest(unittest.TestCase):
         self.assertFalse(any(row["asset_tag"] == "ICU-SECURE" for row in report["by_asset"]))
         status, _, _ = self.request(
             "PATCH", f"/api/work-orders/{order['id']}",
-            {"status": "in_progress", "downtime_minutes": 0}, head_cookie, head_csrf,
+            {"status": "in_progress", "downtime_minutes": 0}, biomed_cookie, biomed_csrf,
         )
         self.assertEqual(status, 404)
         status, _, _ = self.request(
