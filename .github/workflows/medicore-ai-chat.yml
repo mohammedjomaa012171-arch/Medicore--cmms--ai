@@ -50,7 +50,7 @@ jobs:
             await github.rest.issues.createComment({
               ...context.repo,
               issue_number: context.issue.number,
-              body: "⚠️ **MediCore AI المحلي غير جاهز على جهاز Windows.** لم أجد خدمة Ollama أو النموذج qwen2.5:3b. اتبع خطوات الإعداد في docs/MEDICORE_LOCAL_AI_WINDOWS.md ثم أعد كتابة @medicore-ai. لا يحتاج هذا المسار إلى API key أو اشتراك."
+              body: "⚠️ **MediCore AI المحلي غير جاهز على جهاز Windows.** لم أجد خدمة Ollama أو النموذج qwen2.5:3b. اتبع خطوات الإعداد في https://github.com/mohammedjomaa012171-arch/Medicore--cmms--ai/blob/main/docs/MEDICORE_LOCAL_AI_WINDOWS.md ثم أعد كتابة @medicore-ai. لا يحتاج هذا المسار إلى API key أو اشتراك."
             });
 
       - name: Ask MediCore AI using local Ollama
