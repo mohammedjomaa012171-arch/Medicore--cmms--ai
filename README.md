@@ -76,3 +76,24 @@ To create a work order that consumes inventory, include `parts_used: [{"part_id"
 ## Production follow-up
 
 Before using this beyond a controlled prototype, add deployment-grade rate limiting and account recovery, stronger session lifecycle/rotation controls, TLS and operational secret management, backups and migrations, audit retention/immutability controls, richer authorization tests, monitoring, and a formal hospital security/privacy review. Confirm applicable regulatory and biomedical engineering requirements. This MVP is not certified clinical software.
+
+
+## AI architecture and technical governance
+
+The current release is a rule-based CMMS MVP; it does not yet include a predictive AI model or an external AI service. The proposed modular architecture, recommendation lifecycle, explainability requirements, additive data model, and future API boundaries are documented in [docs/MEDICORE_AI_ARCHITECTURE.md](docs/MEDICORE_AI_ARCHITECTURE.md). The source-review findings and production-readiness priorities are documented in [docs/TECHNICAL_AUDIT.md](docs/TECHNICAL_AUDIT.md).
+
+AI capabilities are planned as maintenance-only decision support for biomedical engineering staff. Recommendations must include evidence and limitations, remain reviewable by authorized staff, and never make clinical decisions or replace professional judgment. Do not enter patient data.
+
+## Development checks
+
+The GitHub Actions workflow runs on pushes and pull requests. It compiles the Python application and tests, runs the unittest suite on Python 3.10, 3.11, and 3.12, and checks browser JavaScript syntax with Node.js 20.
+
+Run the same checks locally:
+
+```sh
+python3 -m py_compile app.py tests/test_app.py
+python3 -m unittest discover -s tests -v
+node --check static/app.js
+```
+
+No existing runtime dependencies or API routes are changed by the architecture documentation and CI additions.
