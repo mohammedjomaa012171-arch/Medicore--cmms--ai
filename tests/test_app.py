@@ -166,7 +166,6 @@ class CMMSTest(unittest.TestCase):
         for path, key, collection in (
             ("/api/assets", "assets", "asset_tag"),
             ("/api/work-orders", "work_orders", "asset_tag"),
-            ("/api/parts", "parts", "sku"),
         ):
             status, payload, _ = self.request("GET", path, cookie=head_cookie)
             self.assertEqual(status, 200)
@@ -174,6 +173,8 @@ class CMMSTest(unittest.TestCase):
                 row.get(collection) in ("ICU-SECURE", "ICU-FILTER")
                 for row in payload[key]
             ))
+        status, _, _ = self.request("GET", "/api/parts", cookie=head_cookie)
+        self.assertEqual(status, 403)
         status, report, _ = self.request("GET", "/api/reports", cookie=head_cookie)
         self.assertEqual(status, 200)
         self.assertFalse(any(row["asset_tag"] == "ICU-SECURE" for row in report["by_asset"]))
