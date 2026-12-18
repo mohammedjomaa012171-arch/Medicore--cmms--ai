@@ -79,9 +79,9 @@ jobs:
                     role: "user",
                     content:
                       "عنوان النقاش: " + (process.env.ISSUE_TITLE || "") +
-                      "\\nوصف النقاش: " + (process.env.ISSUE_BODY || "").slice(0, 4000) +
-                      "\\nكاتب الرسالة: " + process.env.COMMENT_AUTHOR +
-                      "\\nرسالة المؤسس: " + userText.slice(0, 6000)
+                      "\nوصف النقاش: " + (process.env.ISSUE_BODY || "").slice(0, 4000) +
+                      "\nكاتب الرسالة: " + process.env.COMMENT_AUTHOR +
+                      "\nرسالة المؤسس: " + userText.slice(0, 6000)
                   }
                 ]
               })
@@ -104,5 +104,5 @@ jobs:
               owner,
               repo,
               issue_number,
-              body: "**MediCore AI**\\n\\n" + answer + "\\n\\n---\\n<sub>رد آلي تجريبي للمحادثة فقط؛ لا يملك صلاحية تعديل ملفات المستودع.</sub>"
+              body: "**MediCore AI**\n\n" + answer + "\n\n---\n<sub>رد آلي تجريبي للمحادثة فقط؛ لا يملك صلاحية تعديل ملفات المستودع.</sub>"
             });
