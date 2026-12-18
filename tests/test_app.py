@@ -413,5 +413,130 @@ class CMMSTest(unittest.TestCase):
         self.assertFalse(any(item["asset_id"] == asset_id for item in recommendations["recommendations"]))
 
 
+
+    def test_qr_print_request_records_requester_and_admin_workflow(self):
+        cookie, csrf = self.authenticate()
+        asset_id = self.create_asset(cookie, csrf, "QR-001")
+        status, request, _ = self.request(
+            "POST", "/api/qr-requests",
+            {"asset_id": asset_id, "quantity": 3, "priority": "urgent"},
+            cookie, csrf,
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(request["requester"], "admin")
+        status, queue, _ = self.request("GET", "/api/qr-requests", cookie=cookie)
+        self.assertEqual(status, 200)
+        item = next(row for row in queue["requests"] if row["id"] == request["id"])
+        self.assertEqual(item["requester"], "admin")
+        self.assertEqual(item["department"], "Ward")
+        self.assertEqual(item["quantity"], 3)
+        self.assertEqual(item["status"], "pending")
+        for action in ("approve", "start", "printed"):
+            status, _, _ = self.request(
+                "PATCH", "/api/qr-requests/" + str(request["id"]),
+                {"action": action}, cookie, csrf,
+            )
+            self.assertEqual(status, 200, action)
+        status, queue, _ = self.request("GET", "/api/qr-requests", cookie=cookie)
+        item = next(row for row in queue["requests"] if row["id"] == request["id"])
+        self.assertEqual(item["status"], "printed")
+        self.assertEqual(item["printed_by"], "admin")
+        self.assertEqual(item["reprint_count"], 0)
+
+    def test_qr_requests_and_printable_labels_are_department_scoped(self):
+        admin_cookie, admin_csrf = self.authenticate()
+        status, asset, _ = self.request(
+            "POST", "/api/assets",
+            {"asset_tag": "ICU-QR-PRIVATE", "name": "ICU Ventilator", "category": "Ventilator",
+             "department": "ICU", "risk_level": "high", "pm_interval_days": 30},
+            admin_cookie, admin_csrf,
+        )
+        self.assertEqual(status, 201)
+        status, request, _ = self.request(
+            "POST", "/api/qr-requests",
+            {"asset_id": asset["id"], "quantity": 2, "priority": "normal"},
+            admin_cookie, admin_csrf,
+        )
+        self.assertEqual(status, 201)
+
+        head_cookie, head_csrf = self.authenticate("head", "department head password")
+        status, queue, _ = self.request("GET", "/api/qr-requests", cookie=head_cookie)
+        self.assertEqual(status, 200)
+        self.assertFalse(any(row["id"] == request["id"] for row in queue["requests"]))
+
+        status, _, _ = self.request(
+            "POST", "/api/qr-requests",
+            {"asset_id": asset["id"], "quantity": 1, "priority": "normal"},
+            head_cookie, head_csrf,
+        )
+        self.assertEqual(status, 404)
+        status, _, _ = self.request(
+            "GET", "/api/qr-requests/" + str(request["id"]) + "/svg",
+            cookie=head_cookie,
+        )
+        self.assertEqual(status, 404)
+
+    def test_equipment_risk_indicator_is_explainable_and_department_scoped(self):
+        admin_cookie, admin_csrf = self.authenticate()
+        status, asset, _ = self.request(
+            "POST", "/api/assets",
+            {"asset_tag": "ICU-RISK-PRIVATE", "name": "ICU Ventilator", "category": "Ventilator",
+             "department": "ICU", "risk_level": "high", "pm_interval_days": 30},
+            admin_cookie, admin_csrf,
+        )
+        self.assertEqual(status, 201)
+        with app.connect_db(self.db_path) as db:
+            db.execute(
+                "UPDATE assets SET last_maintenance_date='2020-01-01' WHERE id=?",
+                (asset["id"],),
+            )
+        status, _, _ = self.request(
+            "POST", "/api/work-orders",
+            {"asset_id": asset["id"], "kind": "corrective", "description": "Unplanned repair"},
+            admin_cookie, admin_csrf,
+        )
+        self.assertEqual(status, 201)
+
+        status, result, _ = self.request(
+            "GET", "/api/ai/risk?asset_id=" + str(asset["id"]),
+            cookie=admin_cookie,
+        )
+        self.assertEqual(status, 200)
+        assessment = result["assessment"]
+        self.assertEqual(assessment["method_type"], "transparent_rule_based_heuristic")
+        self.assertFalse(assessment["is_failure_probability"])
+        self.assertTrue(assessment["advisory_only"])
+        self.assertEqual(assessment["risk_band"], "high")
+        self.assertTrue(any(factor["code"] == "pm_overdue" for factor in assessment["factors"]))
+        self.assertTrue(any(factor["code"] == "corrective_history" for factor in assessment["factors"]))
+
+        head_cookie, _ = self.authenticate("head", "department head password")
+        status, _, _ = self.request(
+            "GET", "/api/ai/risk?asset_id=" + str(asset["id"]),
+            cookie=head_cookie,
+        )
+        self.assertEqual(status, 403)  # The department-head role has no recommendations:read permission.
+        with app.connect_db(self.db_path) as db:
+            db.execute(
+                "INSERT INTO users(username,password_hash,role,department,created_at) VALUES (?,?,?,?,?)",
+                ("icu-biomed", app.hash_password("icu biomedical password"), "biomedical_engineer", "ICU", app.utc_now()),
+            )
+        icu_cookie, _ = self.authenticate("icu-biomed", "icu biomedical password")
+        status, _, _ = self.request(
+            "GET", "/api/ai/risk?asset_id=" + str(asset["id"]),
+            cookie=icu_cookie,
+        )
+        self.assertEqual(status, 200)
+        status, _, _ = self.request(
+            "GET", "/api/ai/risk?asset_id=" + str(asset["id"]),
+            cookie=head_cookie,
+        )
+        self.assertEqual(status, 403)
+        status, _, _ = self.request(
+            "GET", "/api/ai/risk?asset_id=not-a-number",
+            cookie=icu_cookie,
+        )
+        self.assertEqual(status, 400)
+
 if __name__ == "__main__":
     unittest.main()
