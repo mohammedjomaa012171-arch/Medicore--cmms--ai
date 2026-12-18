@@ -3,3 +3,5 @@ __pycache__/
 cmms.sqlite3
 cmms.sqlite3-shm
 cmms.sqlite3-wal
+*.backup.*.sqlite3
+*.pre-restore.*.sqlite3

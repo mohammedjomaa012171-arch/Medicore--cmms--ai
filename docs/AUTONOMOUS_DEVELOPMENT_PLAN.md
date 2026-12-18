@@ -31,7 +31,7 @@ Before each implementation increment, record the existing functions and public i
 - [ ] Expand authorization tests to cover every route and each role, including negative cases.
 - [ ] Add validation tests for malformed JSON, missing fields, oversized values, invalid IDs, and database failures.
 - [ ] Review session expiry, logout, cookie flags, secret handling, CSRF, and password policy; implement safe improvements with tests.
-- [ ] Add database backup/restore instructions and a tested backup/restore utility suitable for Windows.
+- [x] Add database backup/restore instructions and a tested backup/restore utility suitable for Windows.
 - [ ] Add migration/versioning strategy before any schema expansion.
 - [ ] Add bounded pagination for growing asset, work-order, inventory, and audit lists.
 
@@ -78,6 +78,11 @@ Before each implementation increment, record the existing functions and public i
 - [x] This durable roadmap created.
 - [ ] No autonomous coding runtime has been activated by these instruction files alone.
 - [ ] No tests have been run as part of this bootstrap change.
+
+### SQLite backup and restore
+- [x] Added a standard-library backup utility using SQLite's online backup API and database integrity/schema checks.
+- [x] Restore requires explicit overwrite confirmation, stages replacement atomically, preserves the existing target as a safety backup, and refuses existing SQLite sidecar files.
+- [x] Added automated tests for backup consistency, no-overwrite behavior, restore, safety backup, invalid sources, and sidecar protection.
 
 ## Run completion report template
 - Completed:
