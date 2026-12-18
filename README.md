@@ -86,7 +86,7 @@ AI capabilities are planned as maintenance-only decision support for biomedical 
 
 ## Development checks
 
-The GitHub Actions workflow runs on pushes and pull requests. It compiles the Python application and tests, runs the unittest suite on Python 3.10, 3.11, and 3.12, and checks browser JavaScript syntax with Node.js 20.
+The GitHub Actions workflow runs on pushes and pull requests. It compiles the Python application and tests, runs the unittest suite on Python 3.10, 3.11, and 3.12, checks browser and MediCore AI chat JavaScript syntax, and runs the chat workflow's Node.js tests with Node.js 20.
 
 Run the same checks locally:
 
@@ -94,6 +94,8 @@ Run the same checks locally:
 python3 -m py_compile app.py tests/test_app.py
 python3 -m unittest discover -s tests -v
 node --check static/app.js
+node --check .github/scripts/medicore-ai-chat.js
+node --test tests/test_medicore_ai_chat.js
 ```
 
-No existing runtime dependencies or API routes are changed by the architecture documentation and CI additions.
+The GitHub Issue chat uses an optional Azure OpenAI deployment configured through repository Actions secrets; it does not add a runtime dependency to the local CMMS application or change its API routes. See [docs/MEDICORE_AI_GITHUB_CHAT.md](docs/MEDICORE_AI_GITHUB_CHAT.md) for provider setup and safety boundaries.

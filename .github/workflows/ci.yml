@@ -32,3 +32,7 @@ jobs:
           node-version: "20"
       - name: Validate browser JavaScript syntax
         run: node --check static/app.js
+      - name: Validate MediCore AI chat JavaScript
+        run: node --check .github/scripts/medicore-ai-chat.js
+      - name: Test MediCore AI chat handling
+        run: node --test tests/test_medicore_ai_chat.js

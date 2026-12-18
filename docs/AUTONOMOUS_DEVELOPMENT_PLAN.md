@@ -79,6 +79,14 @@ Before each implementation increment, record the existing functions and public i
 - [ ] No autonomous coding runtime has been activated by these instruction files alone.
 - [ ] No tests have been run as part of this bootstrap change.
 
+### GitHub Issue chat integration
+- [x] Identified that the original GitHub Models provider was retired on July 30, 2026; no recent workflow runs were available.
+- [x] Hardened the existing Issue-comment workflow with authorized-user checks, bot-loop prevention, duplicate markers, bounded context/request handling, request timeout, safe failures, and read-only repository context.
+- [x] Added bilingual project identity and same-Issue comment memory with untrusted-content boundaries.
+- [x] Replaced the retired provider endpoint with an Azure OpenAI deployment configuration and documented the required Actions settings.
+- [x] Added focused Node.js tests and CI syntax/test steps; the new tests and existing Python suite passed locally.
+- [ ] Live inference remains blocked until the repository owner provisions an Azure OpenAI chat deployment and configures `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT`, and `AZURE_OPENAI_API_KEY`; secret listing was unavailable to the implementation session (HTTP 403).
+
 ## Run completion report template
 - Completed:
 - Files changed:
