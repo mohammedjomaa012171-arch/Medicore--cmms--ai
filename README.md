@@ -32,7 +32,8 @@ This is a foundation, not a production deployment. It intentionally has no exter
 
 ## Requirements
 
-- Python 3.10 or later (no third-party packages)
+- Python 3.10 or later
+- Install QR dependency with `python -m pip install -r requirements.txt`
 - A stable random signing secret of at least 32 bytes
 
 ## Run locally
@@ -55,6 +56,14 @@ python3 -m unittest discover -s tests -v
 ```
 
 The tests cover password hashing, authentication and CSRF enforcement, role access, asset registration, inventory consumption and rollback, audit events, downtime reporting, and advisory-only PM recommendations. Tests use an isolated temporary database and an ephemeral HTTP port.
+
+## QR labels and hospital print station
+
+The QR print workflow records the signed-in requester, linked asset, department, quantity, urgency, approval, print status, printer operator, and reprint count in the audit log. Administrators approve/reject requests and record printing; approved requests expose an SVG QR for the shared hospital print station. Set `CMMS_PUBLIC_BASE_URL` to the stable URL reachable by staff phones so printed QR labels open the matching asset-filtered application URL. For a LAN-only hospital, use the stable internal HTTPS address. Install dependencies before running the app. The QR code is generated locally by Segno and does not call an external QR service.
+
+Recommended procurement baseline: industrial PET/polyester stock, permanent acrylic adhesive, resin thermal-transfer ribbon, and optional protective laminate. Validate the chosen label/ribbon/adhesive combination on the actual device surfaces against the hospital's cleaning agents, disinfectants, moisture, heat, and abrasion before bulk procurement. Printer model, label dimensions, and material must be confirmed with a local supplier and sample testing; no single label is guaranteed compatible with every disinfectant.
+
+The print station is a shared Windows workstation with a compatible thermal-transfer label printer. Staff submit requests from phones/PCs; the station operator reviews the queue, prints approved SVG labels from the browser, then records the print completion in MediCore. A production station should use a fixed internal URL and HTTPS; the default local HTTP URL is for controlled testing only.
 
 ## API outline
 
