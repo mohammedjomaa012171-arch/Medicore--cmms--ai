@@ -670,7 +670,7 @@ def ensure_initial_admin(db_path: str, username: str | None, password: str | Non
                 "(at least 12 characters) to create the initial administrator."
             )
         db.execute(
-            "INSERT INTO users(username,password_hash,role,created_at) VALUES (?,?,?,?)",
+            "INSERT INTO users(username,password_hash,role,department,created_at) VALUES (?,?,?,?,?)",
             (username.strip(), hash_password(password), "administrator", "*", utc_now()),
         )
         add_audit(db, username.strip(), "bootstrap", "user", username.strip(), {"role": "administrator"})
