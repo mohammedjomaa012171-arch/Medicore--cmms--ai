@@ -534,7 +534,26 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
         def do_PATCH(self) -> None:
             path = urlparse(self.path).path
             try:
-                if path.startswith("/api/work-orders/"):
+                if path.startswith("/api/users/"):
+                    _, actor = self.require_session()
+                    if actor["role"] != "administrator":
+                        raise PermissionError("Only administrators can manage users")
+                    username = path.rsplit("/", 1)[1]
+                    body = self.read_json()
+                    department = self.required_text(body, "department", 120)
+                    with connect_db(db_path) as db:
+                        target = db.execute("SELECT role FROM users WHERE username=?", (username,)).fetchone()
+                        if not target:
+                            raise LookupError("User not found")
+                        role = body.get("role", target["role"])
+                        if role not in ROLES:
+                            raise ValueError("Invalid role")
+                        if role == "administrator" and department == "":
+                            department = "*"
+                        db.execute("UPDATE users SET department=?, role=? WHERE username=?", (department, role, username))
+                        add_audit(db, actor["username"], "assign_department", "user", username, {"department": department, "role": role})
+                    self.send_json(200, {"username": username, "role": role, "department": department})
+                elif path.startswith("/api/work-orders/"):
                     _, user = self.require_session("work_orders:write")
                     order_id = int(path.rsplit("/", 1)[1])
                     body = self.read_json()
