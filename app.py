@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import io
 import json
 import os
 import secrets
@@ -15,7 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 
 ROOT = Path(__file__).resolve().parent
@@ -86,6 +87,24 @@ CREATE TABLE IF NOT EXISTS work_order_parts (
     quantity INTEGER NOT NULL CHECK (quantity > 0),
     PRIMARY KEY (work_order_id, part_id)
 );
+CREATE TABLE IF NOT EXISTS qr_print_requests (
+    id INTEGER PRIMARY KEY,
+    asset_id INTEGER NOT NULL REFERENCES assets(id),
+    requester TEXT NOT NULL REFERENCES users(username),
+    department TEXT NOT NULL,
+    quantity INTEGER NOT NULL CHECK (quantity BETWEEN 1 AND 100),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','printing','printed','rejected')),
+    priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('normal','urgent')),
+    print_station TEXT NOT NULL DEFAULT 'Hospital Biomedical Print Station',
+    label_material TEXT NOT NULL DEFAULT 'PET polyester, permanent acrylic adhesive',
+    cleaning_compatibility TEXT NOT NULL DEFAULT 'Validate against hospital disinfectants before deployment',
+    approved_by TEXT REFERENCES users(username),
+    printed_by TEXT REFERENCES users(username),
+    printed_at TEXT,
+    reprint_count INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS audit_log (
     id INTEGER PRIMARY KEY,
     actor TEXT,
@@ -150,6 +169,69 @@ def add_audit(db: sqlite3.Connection, actor: str | None, action: str, entity: st
         "INSERT INTO audit_log(actor, action, entity, entity_id, detail, created_at) VALUES (?,?,?,?,?,?)",
         (actor, action, entity, str(entity_id) if entity_id is not None else None, json.dumps(detail or {}, separators=(",", ":")), utc_now()),
     )
+
+
+def assess_equipment_risk(db: sqlite3.Connection, asset: sqlite3.Row, today: date | None = None) -> dict:
+    """Return an explainable maintenance-risk indicator, never a failure probability."""
+    today = today or date.today()
+    score = {"low": 10, "medium": 20, "high": 30}[asset["risk_level"]]
+    factors = [{"code": "asset_criticality", "weight": score,
+                "detail": f"Configured equipment risk level: {asset['risk_level']}"}]
+    missing = []
+    last_maintenance = None
+    if asset["last_maintenance_date"]:
+        try:
+            last_maintenance = date.fromisoformat(asset["last_maintenance_date"])
+        except ValueError:
+            missing.append("last_maintenance_date_invalid")
+    else:
+        missing.append("last_maintenance_date")
+    if last_maintenance:
+        due_date = last_maintenance + timedelta(days=asset["pm_interval_days"])
+        overdue_days = max(0, (today - due_date).days)
+        if overdue_days:
+            points = min(30, max(5, overdue_days // 10))
+            score += points
+            factors.append({"code": "pm_overdue", "weight": points,
+                            "detail": f"Preventive maintenance is {overdue_days} day(s) overdue."})
+    window_start = (today - timedelta(days=365)).isoformat()
+    history = db.execute(
+        """SELECT SUM(CASE WHEN kind='corrective' THEN 1 ELSE 0 END) AS corrective_count,
+                  COALESCE(SUM(downtime_minutes), 0) AS downtime_minutes, COUNT(*) AS order_count
+           FROM work_orders WHERE asset_id=? AND date(created_at) >= ? AND status != 'cancelled'""",
+        (asset["id"], window_start),
+    ).fetchone()
+    corrective_count = int(history["corrective_count"] or 0)
+    downtime_minutes = int(history["downtime_minutes"] or 0)
+    if history["order_count"] == 0:
+        missing.append("maintenance_history")
+    if corrective_count:
+        points = min(25, corrective_count * 8)
+        score += points
+        factors.append({"code": "corrective_history", "weight": points,
+                        "detail": f"{corrective_count} corrective work order(s) recorded in the last 365 days."})
+    if downtime_minutes:
+        points = min(15, downtime_minutes // 60)
+        if points:
+            score += points
+            factors.append({"code": "recorded_downtime", "weight": points,
+                            "detail": f"{downtime_minutes} minute(s) of recorded downtime in the last 365 days."})
+    score = min(100, score)
+    return {
+        "asset_id": asset["id"], "asset_tag": asset["asset_tag"], "name": asset["name"],
+        "indicator_score": score, "risk_band": "high" if score >= 65 else "medium" if score >= 35 else "low",
+        "method_type": "transparent_rule_based_heuristic",
+        "data_sufficiency": "limited" if missing else "maintenance_history_available",
+        "missing_data": missing, "factors": factors, "window_days": 365,
+        "is_failure_probability": False, "advisory_only": True,
+        "limitations": [
+            "This score is a prioritization indicator, not a probability of failure.",
+            "It is based only on recorded CMMS fields and may be incomplete.",
+            "A qualified biomedical engineer must verify equipment condition and decide the action.",
+        ],
+    }
+
+
 
 
 def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, host: str = "127.0.0.1", port: int = 8000) -> ThreadingHTTPServer:
@@ -370,6 +452,91 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                                 "advisory_only": True,
                             })
                     self.send_json(200, {"recommendations": items, "scope": "maintenance scheduling only; not a clinical decision"})
+                elif path == "/api/qr-requests":
+                    _, user = self.require_session("assets:read")
+                    with connect_db(db_path) as db:
+                        if user["role"] == "administrator":
+                            rows = db.execute(
+                                """SELECT q.*, a.asset_tag, a.name AS asset_name
+                                   FROM qr_print_requests q JOIN assets a ON a.id=q.asset_id
+                                   ORDER BY CASE q.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 WHEN 'printing' THEN 2 ELSE 3 END, q.created_at DESC
+                                   LIMIT 200"""
+                            ).fetchall()
+                        else:
+                            rows = db.execute(
+                                """SELECT q.*, a.asset_tag, a.name AS asset_name
+                                   FROM qr_print_requests q JOIN assets a ON a.id=q.asset_id
+                                   WHERE q.department=? AND a.department=?
+                                   ORDER BY CASE q.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 WHEN 'printing' THEN 2 ELSE 3 END, q.created_at DESC
+                                   LIMIT 200""",
+                                (user["department"], user["department"]),
+                            ).fetchall()
+                    self.send_json(200, {"requests": [dict(row) for row in rows], "print_station": "Hospital Biomedical Print Station"})
+                elif path.startswith("/api/qr-requests/") and path.endswith("/svg"):
+                    _, user = self.require_session("assets:read")
+                    request_id = int(path.split("/")[-2])
+                    with connect_db(db_path) as db:
+                        if user["role"] == "administrator":
+                            row = db.execute(
+                                """SELECT q.id, a.asset_tag, a.name FROM qr_print_requests q
+                                   JOIN assets a ON a.id=q.asset_id
+                                   WHERE q.id=? AND q.status IN ('approved','printing','printed')""",
+                                (request_id,),
+                            ).fetchone()
+                        else:
+                            row = db.execute(
+                                """SELECT q.id, a.asset_tag, a.name FROM qr_print_requests q
+                                   JOIN assets a ON a.id=q.asset_id
+                                   WHERE q.id=? AND q.department=? AND a.department=?
+                                     AND q.status IN ('approved','printing','printed')""",
+                                (request_id, user["department"], user["department"]),
+                            ).fetchone()
+                    if not row:
+                        raise LookupError("Approved QR print request not found")
+                    try:
+                        import segno
+                    except ImportError:
+                        raise ValueError("QR generation dependency missing. Install requirements.txt first.")
+                    base_url = os.environ.get("CMMS_PUBLIC_BASE_URL", "").rstrip("/")
+                    if not base_url:
+                        base_url = f"http://{self.headers.get('Host', 'localhost')}"
+                    target = f"{base_url}/?asset_tag={quote(str(row['asset_tag']), safe='')}"
+                    qr = segno.make(target, error="m")
+                    output = io.BytesIO()
+                    qr.save(output, kind="svg", scale=6, border=2, dark="#102A3A", light="#FFFFFF")
+                    body = output.getvalue()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_security_headers()
+                    self.end_headers()
+                    self.wfile.write(body)
+                elif path == "/api/ai/risk":
+                    _, user = self.require_session("recommendations:read")
+                    query = parse_qs(urlparse(self.path).query)
+                    try:
+                        asset_id = int(query.get("asset_id", [""])[0])
+                        if asset_id < 1:
+                            raise ValueError
+                    except ValueError:
+                        raise ValueError("A positive asset_id is required")
+                    with connect_db(db_path) as db:
+                        if user["role"] == "administrator":
+                            asset = db.execute("SELECT * FROM assets WHERE id=?", (asset_id,)).fetchone()
+                        else:
+                            asset = db.execute(
+                                "SELECT * FROM assets WHERE id=? AND department=?",
+                                (asset_id, user["department"]),
+                            ).fetchone()
+                        if asset is None:
+                            self.send_json(404, {"error": "Equipment not found"})
+                            return
+                        assessment = assess_equipment_risk(db, asset)
+                    self.send_json(200, {
+                        "assessment": assessment,
+                        "scope": "maintenance prioritization only; not a clinical or safety certification",
+                    })
                 elif path == "/api/audit":
                     self.require_session()
                     _, user = self.require_session()
@@ -450,6 +617,39 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                         )
                         add_audit(db, user["username"], "create", "user", username, {"role": role})
                     self.send_json(201, {"username": username, "role": role, "department": department})
+                elif path == "/api/qr-requests":
+                    _, user = self.require_session("assets:read")
+                    body = self.read_json()
+                    asset_id = self.integer(body, "asset_id", minimum=1)
+                    quantity = self.integer(body, "quantity", minimum=1)
+                    if quantity > 100:
+                        raise ValueError("quantity cannot exceed 100")
+                    priority = body.get("priority", "normal")
+                    if priority not in ("normal", "urgent"):
+                        raise ValueError("Invalid print priority")
+                    with connect_db(db_path) as db:
+                        asset = db.execute(
+                            "SELECT id, department, asset_tag FROM assets WHERE id=? AND active=1",
+                            (asset_id,),
+                        ).fetchone()
+                        if not asset or (
+                            user["role"] != "administrator"
+                            and asset["department"] != user["department"]
+                        ):
+                            raise LookupError("Active asset not found in your department")
+                        now = utc_now()
+                        cursor = db.execute(
+                            """INSERT INTO qr_print_requests
+                               (asset_id,requester,department,quantity,priority,created_at,updated_at)
+                               VALUES (?,?,?,?,?,?,?)""",
+                            (asset_id, user["username"], asset["department"], quantity, priority, now, now),
+                        )
+                        request_id = cursor.lastrowid
+                        add_audit(
+                            db, user["username"], "request_print", "qr_print_request", request_id,
+                            {"asset_tag": asset["asset_tag"], "quantity": quantity, "department": asset["department"]},
+                        )
+                    self.send_json(201, {"id": request_id, "status": "pending", "requester": user["username"]})
                 elif path == "/api/assets":
                     _, user = self.require_session("assets:write")
                     body = self.read_json()
