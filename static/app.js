@@ -23,6 +23,7 @@ const text = {
     action: "Action", entity: "Entity", id: "ID", utc: "UTC",
     add_part_row: "Add another part", remove_part: "Remove",
     invalid_part_quantity: "Choose a positive whole-number quantity for each selected part.",
+    previous: "Previous", next: "Next",
     administrator: "Administrator", biomedical_engineer: "Biomedical engineer", technician: "Technician", department_head: "Department head",
     last_maintenance: "Last maintenance"
   },
@@ -50,6 +51,7 @@ const text = {
     action: "الإجراء", entity: "الكيان", id: "المعرّف", utc: "التوقيت العالمي",
     add_part_row: "إضافة قطعة أخرى", remove_part: "إزالة",
     invalid_part_quantity: "أدخل كمية صحيحة موجبة لكل قطعة محددة.",
+    previous: "السابق", next: "التالي",
     administrator: "مسؤول النظام", biomedical_engineer: "مهندس أجهزة طبية", technician: "فني", department_head: "رئيس القسم",
     last_maintenance: "آخر صيانة"
   }
@@ -59,6 +61,8 @@ let locale = localStorage.getItem("cmms-locale") === "ar" ? "ar" : "en";
 let csrfToken = "";
 let user = null;
 let currentTab = "assets";
+const PAGE_SIZE = 100;
+const pageOffsets = { assets: 0, recommendations: 0, "work-orders": 0, parts: 0 };
 const $ = (selector) => document.querySelector(selector);
 const t = (key) => text[locale][key] || key;
 
@@ -98,8 +102,9 @@ async function loadTab(tab = currentTab) {
   try {
     if (tab === "assets") {
       const [assetResponse, recommendationResponse] = await Promise.all([
-        request("/api/assets"),
-        user.role === "department_head" ? Promise.resolve({ recommendations: [] }) : request("/api/recommendations")
+        request(`/api/assets?limit=${PAGE_SIZE}&offset=${pageOffsets.assets}`),
+        user.role === "department_head" ? Promise.resolve({ recommendations: [] }) :
+          request(`/api/recommendations?limit=${PAGE_SIZE}&offset=${pageOffsets.recommendations}`)
       ]);
       const { assets } = assetResponse;
       const { recommendations } = recommendationResponse;
@@ -110,7 +115,8 @@ async function loadTab(tab = currentTab) {
       view.innerHTML = `<div class="section-heading"><h2>${t("assets")}</h2></div>
         ${assetForm}
         <h3>${t("equipment")}</h3>${table([t("tag"), t("equipment"), t("category"), t("department"), t("location"), t("risk")], assets.map((a) => [a.asset_tag, a.name, a.category, a.department, a.location, a.risk_level]))}
-        ${user.role === "department_head" ? "" : `<h3>${t("next_pm")}</h3>${table([t("tag"), t("equipment"), t("due")], recommendations.map((r) => [r.asset_tag, r.name, `${r.due_date} (${r.status})`]))}`}`;
+        ${pager("assets", assetResponse)}
+        ${user.role === "department_head" ? "" : `<h3>${t("next_pm")}</h3>${table([t("tag"), t("equipment"), t("due")], recommendations.map((r) => [r.asset_tag, r.name, `${r.due_date} (${r.status})`]))}${pager("recommendations", recommendationResponse)}`}`;
       $("#asset-form")?.addEventListener("submit", async (event) => {
         event.preventDefault();
         const data = Object.fromEntries(new FormData(event.currentTarget));
@@ -119,10 +125,11 @@ async function loadTab(tab = currentTab) {
         catch (error) { showMessage(error.message, true); }
       });
     } else if (tab === "work-orders") {
-      const [{ work_orders: orders }, { assets }, partResponse] = await Promise.all([
-        request("/api/work-orders"), request("/api/assets"),
+      const [workOrderResponse, { assets }, partResponse] = await Promise.all([
+        request(`/api/work-orders?limit=${PAGE_SIZE}&offset=${pageOffsets["work-orders"]}`), request("/api/assets"),
         canWrite("work_orders") ? request("/api/parts") : Promise.resolve({ parts: [] })
       ]);
+      const { work_orders: orders } = workOrderResponse;
       const { parts } = partResponse;
       const orderForm = canWrite("work_orders") ? `<form id="order-form" class="grid">
         ${selectField("asset_id", t("asset"), assets.map((a) => [a.id, `${a.asset_tag} — ${a.name}`]))}
@@ -131,7 +138,7 @@ async function loadTab(tab = currentTab) {
         ${field("description", t("description"))}<h3>${t("parts_used")}</h3><div id="parts-rows">${partsUsageRow(parts)}</div>
         <button id="add-part-row" type="button" class="secondary">${t("add_part_row")}</button><button type="submit">${t("create_order")}</button></form>` : "";
       view.innerHTML = `<h2>${t("work_orders")}</h2>${orderForm}
-        ${workOrdersTable(orders)}`;
+        ${workOrdersTable(orders)}${pager("work-orders", workOrderResponse)}`;
       $("#order-form")?.addEventListener("submit", async (event) => {
         event.preventDefault();
         const data = Object.fromEntries(new FormData(event.currentTarget));
@@ -167,11 +174,12 @@ async function loadTab(tab = currentTab) {
         });
       });
     } else if (tab === "parts") {
-      const { parts } = await request("/api/parts");
+      const partResponse = await request(`/api/parts?limit=${PAGE_SIZE}&offset=${pageOffsets.parts}`);
+      const { parts } = partResponse;
       const partForm = canWrite("parts") ? `<form id="part-form" class="grid">
         ${field("sku", t("sku"))}${field("name", t("part_name"))}${field("quantity_on_hand", t("quantity"), "number")}${field("minimum_quantity", t("minimum"), "number")}
         <button type="submit">${t("add_part")}</button></form>` : "";
-      view.innerHTML = `<h2>${t("inventory")}</h2>${partForm}${partsTable(parts)}`;
+      view.innerHTML = `<h2>${t("inventory")}</h2>${partForm}${partsTable(parts)}${pager("parts", partResponse)}`;
       $("#part-form")?.addEventListener("submit", async (event) => {
         event.preventDefault();
         const data = Object.fromEntries(new FormData(event.currentTarget));
@@ -214,9 +222,27 @@ async function loadTab(tab = currentTab) {
         <h3>${t("downtime_by_asset")}</h3>${table([t("tag"), t("equipment"), t("total_orders"), t("downtime_total")], by_asset.map((item) => [item.asset_tag, item.name, item.work_orders, item.downtime_minutes]))}`;
     }
     showMessage("");
+    bindPagers(tab, view);
   } catch (error) {
     view.innerHTML = `<p class="error">${escapeHtml(error.status === 403 ? t("forbidden") : error.message)}</p>`;
   }
+}
+
+function pager(key, page) {
+  if (!page || page.total_count <= PAGE_SIZE) return "";
+  const offset = pageOffsets[key];
+  const end = Math.min(offset + PAGE_SIZE, page.total_count);
+  return `<div class="pager"><button type="button" class="secondary" data-page="${key}" data-direction="-1" ${offset === 0 ? "disabled" : ""}>${t("previous")}</button>
+    <span>${offset + 1}–${end} / ${page.total_count}</span>
+    <button type="button" class="secondary" data-page="${key}" data-direction="1" ${page.next_offset === null ? "disabled" : ""}>${t("next")}</button></div>`;
+}
+
+function bindPagers(tab, view) {
+  view.querySelectorAll("[data-page]").forEach((button) => button.addEventListener("click", async () => {
+    const key = button.dataset.page;
+    pageOffsets[key] = Math.max(0, pageOffsets[key] + Number(button.dataset.direction) * PAGE_SIZE);
+    await loadTab(tab);
+  }));
 }
 
 function canWrite(domain) {

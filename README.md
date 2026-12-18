@@ -54,11 +54,19 @@ The default listener is loopback-only. For TLS-terminated deployments, set `CMMS
 
 ```sh
 python3 -m unittest discover -s tests -v
-python3 -m py_compile app.py tests/test_app.py
+python3 -m py_compile app.py tests/test_app.py tools/backup_db.py
 node --check static/app.js
 ```
 
 The tests cover password hashing, authentication and CSRF enforcement, role access, asset registration, inventory consumption and rollback, audit events, downtime reporting, and advisory-only PM recommendations. Tests use an isolated temporary database and an ephemeral HTTP port.
+
+Create and verify a consistent SQLite online backup (destination directory must already exist):
+
+```sh
+python3 tools/backup_db.py cmms.sqlite3 backups/cmms-$(date -u +%Y%m%dT%H%M%SZ).sqlite3
+```
+
+The application applies a SQLite-backed per-IP login attempt limit, revokes server-side sessions on logout, records authenticated authorization denials, and stores its schema version in SQLite `PRAGMA user_version`. List endpoints accept optional `limit` (1–200) and `offset` query parameters and include `total_count`/`next_offset`; requests without these parameters retain the existing unbounded response for compatibility. Production deployments still need edge rate limiting, protected off-host backups, and restore drills.
 
 ## Development and CI
 

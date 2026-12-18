@@ -7,6 +7,7 @@ from http.client import HTTPConnection
 from pathlib import Path
 
 import app
+from tools.backup_db import backup_database
 
 
 class CMMSTest(unittest.TestCase):
@@ -77,6 +78,66 @@ class CMMSTest(unittest.TestCase):
         self.assertTrue(app.verify_password("correct horse battery staple", stored))
         self.assertFalse(app.verify_password("wrong password", stored))
 
+    def test_login_rate_limiter_throttles_and_resets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "attempts.sqlite3")
+            app.initialize_database(path)
+            limiter = app.LoginRateLimiter(path, b"rate-test-key-which-is-long-enough", max_attempts=2, window_seconds=60)
+            limiter.record_attempt("127.0.0.1")
+            limiter.record_attempt("127.0.0.1")
+            with self.assertRaises(app.RateLimitExceeded) as error:
+                limiter.record_attempt("127.0.0.1")
+            self.assertGreater(error.exception.retry_after, 0)
+            limiter.reset("127.0.0.1")
+            limiter.record_attempt("127.0.0.1")
+
+    def test_login_endpoint_returns_429_and_retry_after(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "rate-limit.sqlite3")
+            app.initialize_database(path)
+            server = app.create_server(
+                path, b"rate-limit-test-signing-key-at-least-32-bytes",
+                port=0,
+                login_rate_limiter=app.LoginRateLimiter(
+                    path, b"rate-limit-test-signing-key-at-least-32-bytes",
+                    max_attempts=2, window_seconds=60,
+                ),
+            )
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                statuses = []
+                retry_after = None
+                for _ in range(3):
+                    connection = HTTPConnection(*server.server_address)
+                    connection.request("GET", "/api/csrf")
+                    challenge = connection.getresponse()
+                    token = json.loads(challenge.read())["csrf_token"]
+                    preflight = challenge.headers.get("Set-Cookie").split(";", 1)[0]
+                    connection.request(
+                        "POST", "/api/login",
+                        json.dumps({"username": "unknown", "password": "no-matching-account"}),
+                        {"Content-Type": "application/json", "Cookie": preflight, "X-CSRF-Token": token},
+                    )
+                    response = connection.getresponse()
+                    response.read()
+                    statuses.append(response.status)
+                    retry_after = response.headers.get("Retry-After") or retry_after
+                    connection.close()
+                self.assertEqual(statuses, [401, 401, 429])
+                self.assertIsNotNone(retry_after)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=2)
+
+    def test_logout_revokes_the_server_side_session(self):
+        cookie, csrf = self.authenticate()
+        status, _, _ = self.request("POST", "/api/logout", {}, cookie, csrf)
+        self.assertEqual(status, 200)
+        status, _, _ = self.request("GET", "/api/session", cookie=cookie)
+        self.assertEqual(status, 401)
+
     def test_first_run_requires_and_creates_secure_admin_credentials(self):
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "bootstrap.sqlite3")
@@ -124,6 +185,68 @@ class CMMSTest(unittest.TestCase):
         self.assertEqual(status, 403)
         status, _, _ = self.request("GET", "/api/users", cookie=cookie)
         self.assertEqual(status, 403)
+        admin_cookie, _ = self.authenticate()
+        status, audit, _ = self.request("GET", "/api/audit", cookie=admin_cookie)
+        self.assertEqual(status, 200)
+        self.assertTrue(any(event["actor"] == "head" and event["action"] == "permission_denied" for event in audit["events"]))
+
+    def test_database_initialization_sets_schema_version_and_sessions_table(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "versioned.sqlite3")
+            app.initialize_database(path)
+            with app.connect_db(path) as db:
+                version = db.execute("PRAGMA user_version").fetchone()[0]
+                sessions = db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name='user_sessions'"
+                ).fetchone()
+                attempts = db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name='login_attempts'"
+                ).fetchone()
+            self.assertEqual(version, 2)
+            self.assertIsNotNone(sessions)
+            self.assertIsNotNone(attempts)
+
+    def test_database_upgrades_schema_version_one_additively(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "upgrade.sqlite3")
+            app.initialize_database(path)
+            with app.connect_db(path) as db:
+                db.execute("DROP TABLE login_attempts")
+                db.execute("PRAGMA user_version = 1")
+            app.initialize_database(path)
+            with app.connect_db(path) as db:
+                version = db.execute("PRAGMA user_version").fetchone()[0]
+                attempts = db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name='login_attempts'"
+                ).fetchone()
+            self.assertEqual(version, 2)
+            self.assertIsNotNone(attempts)
+
+    def test_database_rejects_a_newer_unknown_schema_version(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "future.sqlite3")
+            with app.connect_db(path) as db:
+                db.execute("PRAGMA user_version = 999")
+            with self.assertRaises(RuntimeError):
+                app.initialize_database(path)
+
+    def test_backup_utility_creates_an_integrity_checked_database_copy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source.sqlite3"
+            target = Path(directory) / "backups" / "copy.sqlite3"
+            target.parent.mkdir()
+            app.initialize_database(str(source))
+            with app.connect_db(str(source)) as db:
+                db.execute(
+                    "INSERT INTO users(username,password_hash,role,created_at) VALUES (?,?,?,?)",
+                    ("backup-user", app.hash_password("backup test password"), "administrator", app.utc_now()),
+                )
+            backup_database(source, target)
+            with app.connect_db(str(target)) as backup:
+                integrity = backup.execute("PRAGMA integrity_check").fetchone()[0]
+                user = backup.execute("SELECT username FROM users WHERE username='backup-user'").fetchone()
+            self.assertEqual(integrity, "ok")
+            self.assertIsNotNone(user)
 
     def test_work_order_inventory_audit_and_downtime_report(self):
         cookie, csrf = self.authenticate()
@@ -190,6 +313,45 @@ class CMMSTest(unittest.TestCase):
         _, response, _ = self.request("GET", "/api/recommendations", cookie=cookie)
         self.assertTrue(any(item["asset_id"] == asset_id and item["advisory_only"] for item in response["recommendations"]))
         self.assertIn("not a clinical decision", response["scope"])
+
+    def test_asset_and_work_order_lists_support_opt_in_pagination(self):
+        cookie, csrf = self.authenticate()
+        first_asset = self.create_asset(cookie, csrf, "PAGE-1")
+        second_asset = self.create_asset(cookie, csrf, "PAGE-2")
+        status, first_page, _ = self.request("GET", "/api/assets?limit=1&offset=0", cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertGreaterEqual(first_page["total_count"], 2)
+        self.assertEqual(first_page["next_offset"], 1)
+        status, second_page, _ = self.request("GET", "/api/assets?limit=1&offset=1", cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertNotEqual(first_page["assets"][0]["id"], second_page["assets"][0]["id"])
+        status, _, _ = self.request("GET", "/api/assets?limit=201", cookie=cookie)
+        self.assertEqual(status, 400)
+
+        for asset_id, description in ((first_asset, "page order one"), (second_asset, "page order two")):
+            self.request(
+                "POST", "/api/work-orders",
+                {"asset_id": asset_id, "kind": "corrective", "description": description},
+                cookie, csrf,
+            )
+        status, page, _ = self.request("GET", "/api/work-orders?limit=1&offset=0", cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertGreaterEqual(page["total_count"], 2)
+        self.assertEqual(len(page["work_orders"]), 1)
+
+        self.request("POST", "/api/parts", {"sku": "PAGE-PART-1", "name": "Page part A", "quantity_on_hand": 1}, cookie, csrf)
+        self.request("POST", "/api/parts", {"sku": "PAGE-PART-2", "name": "Page part B", "quantity_on_hand": 1}, cookie, csrf)
+        status, parts_page, _ = self.request("GET", "/api/parts?limit=1&offset=0", cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertGreaterEqual(parts_page["total_count"], 2)
+        self.assertEqual(len(parts_page["parts"]), 1)
+
+        status, recommendations_page, _ = self.request(
+            "GET", "/api/recommendations?limit=1&offset=0", cookie=cookie,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(len(recommendations_page["recommendations"]), 1)
+        self.assertGreaterEqual(recommendations_page["total_count"], 1)
 
     def test_completing_preventive_work_order_resets_pm_due_date(self):
         cookie, csrf = self.authenticate()

@@ -2,7 +2,7 @@
 
 **Assessment date:** 2026-12-17
 
-**Scope:** Current `main` implementation: `app.py`, SQLite schema and API, authentication/authorization, browser UI, existing integration tests, and setup guidance.
+**Scope:** CMMS application, SQLite schema and API, authentication/authorization, browser UI, integration tests, and setup guidance, including application-level remediations in the current feature branch.
 
 **Method:** Manual source/design review plus the existing HTTP integration tests. This is not a penetration test, formal security assessment, or regulatory evaluation. Repository-level secret scanning, dependency advisory checks, CodeQL/SAST, and production-like load testing were not available/run.
 
@@ -10,18 +10,18 @@
 
 The project is a small, dependency-free single-process prototype. Its baseline controls include PBKDF2-SHA256 password hashes, HMAC-signed expiring cookies, CSRF tokens, server-side role checks, security headers, parameterized SQL, and transactional work-order/stock consumption. The app binds to loopback by default. It contains no patient-data fields and its current PM reminder is a deterministic maintenance-only rule.
 
-**Do not expose this version as a production hospital service.** The findings below prioritize authentication abuse controls, session lifecycle, the development HTTP server, data recovery, and audit integrity before network deployment.
+**Do not expose this version as a production hospital service.** Application-level mitigations below are defense in depth; network deployment, audit integrity, and operational recovery still require environment-specific controls.
 
 ## Findings
 
 | Priority | Area | Finding and impact | Recommended mitigation |
 | --- | --- | --- | --- |
-| High | Authentication | Login has no throttling, progressive delay, or abuse monitoring. Password verification performs 600,000 PBKDF2 rounds per attempt; an exposed endpoint is susceptible to online guessing and request-driven CPU exhaustion. | Add shared rate limiting and alerting at a production identity/reverse-proxy boundary. Avoid permanent account lockouts that enable denial of service. |
+| High | Authentication | The app now applies a bounded per-IP sliding-window limit persisted in SQLite (default 5 attempts/15 minutes, client address stored only as a keyed hash), shared by workers using the same database. It does not coordinate across separate databases or provide alerting; PBKDF2 performs 600,000 rounds per attempt. | Keep edge rate limiting/monitoring at the production identity or reverse-proxy boundary. Account for proxy/NAT client-IP behavior and SQLite write contention; this app-level control is defense in depth, not a perimeter service. |
 | High | Deployment | Python's built-in `http.server` is not a production server and does not provide TLS. Loopback is the default, but `CMMS_HOST` can expose the service on a network. | Keep loopback for local use. For shared use, deploy behind TLS using a maintained production server, set `CMMS_COOKIE_SECURE=1`, restrict ingress, and test proxy/header behavior. |
-| Medium | Sessions and account lifecycle | Sessions are stateless signed cookies with an eight-hour lifetime. Logout clears the current browser cookie but cannot revoke a copied token; the app has no user disable, password-reset, or session-revocation workflow. | Add server-side session identifiers/revocation and explicit staff deactivation/password-reset flows. Keep role and account-state checks server-side. |
-| Medium | Database operations | `CREATE TABLE IF NOT EXISTS` is the only schema setup; there is no versioned migration, backup, or restore mechanism. SQLite is suitable for the local demo but has single-writer and operational limits. | Add ordered migrations, automated backup/restore drills, retention, recovery objectives, and an approved production datastore strategy before scale-out. |
-| Medium | Auditability | Audit records are append-only by application convention, not tamper-evident. Read access and some authorization failures are not recorded; an operator with direct SQLite access can alter the database. | Define required security/business events and retention. Export to access-controlled tamper-evident storage and alert on audit-write failures. |
-| Medium | Scale and reporting | Asset, part, and work-order list APIs return unbounded results; work-order listing also loads all part-consumption rows. Reports have no date range or pagination. | Add bounded pagination, query filters, indexes, and query-plan/load tests before growing the inventory. |
+| Medium | Sessions and account lifecycle | Sessions now carry a random server-side session identifier; only its hash is stored, and logout revokes it. There are still no user disable/password-reset workflows or bulk revocation when staff access changes. | Add account lifecycle workflows that revoke all of a user's active sessions; preserve expiry and server-side role checks. |
+| Medium | Database operations | A schema version and additive session table now initialize old databases, and `tools/backup_db.py` creates an integrity-checked online backup. This is not a full migration framework or recovery program; SQLite remains single-writer. | Add ordered migrations, scheduled off-host backup retention, restore drills, recovery objectives, and a production datastore decision before scale-out. |
+| Medium | Auditability | Authenticated permission/CSRF denials are now recorded. Audit rows remain append-only by application convention, not tamper-evident; reads and unauthenticated denials are not comprehensively logged, and a DB operator can alter the file. | Export required events to access-controlled tamper-evident storage; define retention, read-event policy, and monitoring for audit-write failures. |
+| Medium | Scale and reporting | Asset/part/work-order APIs now offer opt-in `limit`/`offset` pagination (max 200); legacy requests without pagination still return all rows. Reports and browser screens are not fully paginated or date-filtered. | Migrate clients to bounded requests, add UI navigation/report filters, indexes, and query-plan/load tests. |
 | Medium | Verification | HTTP API tests cover key flows, but browser workflows, the full role/route matrix, malformed-input fuzzing, and production configuration are not comprehensively tested. | Add browser tests for each role, including RTL, work-order/part flows, and forbidden routes; add security and load checks in a controlled environment. |
 | Low | Data lifecycle | Equipment is append-oriented and work orders are terminal once completed; there are no asset edit/retire, correction, or migration workflows. | Define audited correction and lifecycle operations before importing authoritative hospital inventory. |
 
@@ -36,4 +36,4 @@ The project is a small, dependency-free single-process prototype. Its baseline c
 
 ## Audit limits
 
-The test suite passes locally on Python 3.12.3. The added CI matrix will validate Python 3.10, 3.12, and 3.14 when the workflow runs. No hospital identity provider, manufacturer service documentation, production data volume, regulatory requirement set, or external model provider was tested. Treat the High findings as deployment gates.
+The test suite exercises API authentication/roles, login throttling, session revocation, schema versioning, backup integrity, list pagination, work-order/inventory flows, and recommendations. No browser automation, hospital identity provider, manufacturer service documentation, production data volume, regulatory requirement set, multi-process rate-limit behavior, or external model provider was tested. The development HTTP server and lack of TLS remain deployment gates.
