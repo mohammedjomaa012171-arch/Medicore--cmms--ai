@@ -169,7 +169,7 @@ async function loadTab(tab = currentTab) {
     } else if (tab === "parts") {
       const { parts } = await request("/api/parts");
       const partForm = canWrite("parts") ? `<form id="part-form" class="grid">
-        ${field("sku", t("sku"))}${field("name", t("part_name"))}${field("quantity_on_hand", t("quantity"), "number")}${field("minimum_quantity", t("minimum"), "number")}
+        ${field("sku", t("sku"))}${field("name", t("part_name"))}${field("quantity_on_hand", t("quantity"), "number")}${field("minimum_quantity", t("minimum"), "number")}${field("department", t("department"))}
         <button type="submit">${t("add_part")}</button></form>` : "";
       view.innerHTML = `<h2>${t("inventory")}</h2>${partForm}${partsTable(parts)}`;
       $("#part-form")?.addEventListener("submit", async (event) => {
@@ -193,9 +193,9 @@ async function loadTab(tab = currentTab) {
       const [{ users }, { events }] = await Promise.all([request("/api/users"), request("/api/audit")]);
       view.innerHTML = `<h2>${t("users")}</h2><form id="user-form" class="grid">
         ${field("username", t("username"))}${field("password", t("password"), "password")}
-        ${selectField("role", t("role"), [["biomedical_engineer", t("biomedical_engineer")], ["technician", t("technician")], ["department_head", t("department_head")], ["administrator", t("administrator")]])}
+        ${selectField("role", t("role"), [["biomedical_engineer", t("biomedical_engineer")], ["technician", t("technician")], ["department_head", t("department_head")], ["administrator", t("administrator")]])}${field("department", t("department"))}
         <button type="submit">${t("create_user")}</button></form>
-        <h3>${t("users")}</h3>${table([t("username"), t("role")], users.map((person) => [person.username, t(person.role)]))}
+        <h3>${t("users")}</h3>${table([t("username"), t("role"), t("department")], users.map((person) => [person.username, t(person.role), person.department || "—"]))}
         <h3>${t("audit_log")}</h3>${table(["#", t("username"), t("action"), t("entity"), t("id"), t("utc")], events.map((event) => [event.id, event.actor || "—", event.action, event.entity, event.entity_id || "—", event.created_at]))}`;
       $("#user-form").addEventListener("submit", async (event) => {
         event.preventDefault();
