@@ -9,6 +9,13 @@ You are the engineering agent for this repository. Your objective is to complete
 - This is a biomedical equipment maintenance system, not an HIS, EMR, patient-monitoring clinical system, or medical-device controller.
 - Never collect patient-identifiable or clinical data.
 
+## Non-negotiable feature preservation rule
+- Before changing code, inventory the existing UI actions, API routes, roles/permissions, database tables, reports, QR workflows, and tests. Also inspect open pull requests that contain unfinished features; do not assume their work is already in the default branch.
+- Preserve every existing function and user-visible workflow. Do not delete, disable, hide, rename, replace, or silently change behaviour of an existing function, API route, role, permission, screen, field, report, or database record.
+- Prefer additive changes and backward-compatible extensions. If a change truly requires replacing an implementation, keep the old behaviour available through a compatible path and document a safe migration and regression tests before changing it.
+- Never delete existing files, data, migrations, tests, or features as a shortcut. Do not close or overwrite open feature branches/PRs; reconcile their changes explicitly.
+- Before each PR, compare the changed UI/API/function inventory against the baseline and demonstrate that existing workflows still pass regression tests.
+
 ## Required operating loop
 1. Inspect the current branch, repository instructions, tests, and relevant implementation before editing.
 2. Select the highest-priority incomplete task from docs/AUTONOMOUS_DEVELOPMENT_PLAN.md.
