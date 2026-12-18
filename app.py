@@ -580,18 +580,27 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                     _, user = self.require_session("parts:write")
                     part_id = int(path.rsplit("/", 1)[1])
                     body = self.read_json()
-                    delta = self.integer(body, "quantity_delta", nonzero=True)
+                    delta = self.integer(body, "quantity_delta", default=0)
+                    department_change = self.required_text(body, "department", 120) if user["role"] == "administrator" and "department" in body else None
+                    if delta == 0 and department_change is None:
+                        raise ValueError("Provide a non-zero quantity_delta or an administrator department assignment")
                     with connect_db(db_path) as db:
                         if user["role"] != "administrator" and not db.execute("SELECT id FROM parts WHERE id=? AND department=?", (part_id, user["department"])).fetchone():
                             raise LookupError("Part not found")
-                        result = db.execute("UPDATE parts SET quantity_on_hand=quantity_on_hand+? WHERE id=? AND quantity_on_hand+?>=0 AND department=?", (delta, part_id, delta, user["department"])) if user["role"] != "administrator" else db.execute("UPDATE parts SET quantity_on_hand=quantity_on_hand+? WHERE id=? AND quantity_on_hand+?>=0", (delta, part_id, delta))
-                        if result.rowcount != 1:
-                            if not db.execute("SELECT id FROM parts WHERE id=?", (part_id,)).fetchone():
+                        if department_change is not None:
+                            changed = db.execute("UPDATE parts SET department=? WHERE id=?", (department_change, part_id))
+                            if changed.rowcount != 1:
                                 raise LookupError("Part not found")
-                            raise ValueError("Stock quantity cannot become negative")
-                        row = db.execute("SELECT quantity_on_hand FROM parts WHERE id=?", (part_id,)).fetchone()
-                        add_audit(db, user["username"], "adjust_stock", "part", part_id, {"delta": delta, "quantity_on_hand": row["quantity_on_hand"]})
-                    self.send_json(200, {"id": part_id, "quantity_on_hand": row["quantity_on_hand"]})
+                            add_audit(db, user["username"], "assign_department", "part", part_id, {"department": department_change})
+                        if delta:
+                            result = db.execute("UPDATE parts SET quantity_on_hand=quantity_on_hand+? WHERE id=? AND quantity_on_hand+?>=0 AND department=?", (delta, part_id, delta, user["department"])) if user["role"] != "administrator" else db.execute("UPDATE parts SET quantity_on_hand=quantity_on_hand+? WHERE id=? AND quantity_on_hand+?>=0", (delta, part_id, delta))
+                            if result.rowcount != 1:
+                                if not db.execute("SELECT id FROM parts WHERE id=?", (part_id,)).fetchone():
+                                    raise LookupError("Part not found")
+                                raise ValueError("Stock quantity cannot become negative")
+                            add_audit(db, user["username"], "adjust_stock", "part", part_id, {"delta": delta})
+                        row = db.execute("SELECT quantity_on_hand, department FROM parts WHERE id=?", (part_id,)).fetchone()
+                    self.send_json(200, {"id": part_id, "quantity_on_hand": row["quantity_on_hand"], "department": row["department"]})
                 else:
                     self.send_json(404, {"error": "Not found"})
             except Exception as error:
