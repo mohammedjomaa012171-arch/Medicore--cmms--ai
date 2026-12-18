@@ -161,6 +161,24 @@ class CMMSTest(unittest.TestCase):
             admin_cookie, admin_csrf,
         )
         self.assertEqual(status, 201)
+        status, ward_asset, _ = self.request(
+            "POST", "/api/assets",
+            {"asset_tag": "WARD-SECURE", "name": "Ward Monitor", "category": "Monitor", "department": "Ward", "pm_interval_days": 30},
+            admin_cookie, admin_csrf,
+        )
+        self.assertEqual(status, 201)
+        status, ward_order, _ = self.request(
+            "POST", "/api/work-orders",
+            {"asset_id": ward_asset["id"], "kind": "corrective", "description": "Ward repair"},
+            admin_cookie, admin_csrf,
+        )
+        self.assertEqual(status, 201)
+        # Simulate a legacy/inconsistent relationship to prove the read path never exposes a foreign part.
+        with app.connect_db(self.db_path) as db:
+            db.execute(
+                "INSERT INTO work_order_parts(work_order_id,part_id,quantity) VALUES (?,?,?)",
+                (ward_order["id"], part["id"], 1),
+            )
 
         with app.connect_db(self.db_path) as db:
             db.execute(
@@ -181,6 +199,10 @@ class CMMSTest(unittest.TestCase):
             ))
         status, _, _ = self.request("GET", "/api/parts", cookie=head_cookie)
         self.assertEqual(status, 403)
+        status, ward_orders, _ = self.request("GET", "/api/work-orders", cookie=biomed_cookie)
+        self.assertEqual(status, 200)
+        ward_visible = next(row for row in ward_orders["work_orders"] if row["id"] == ward_order["id"])
+        self.assertEqual(ward_visible["parts_used"], [])
         status, scoped_parts, _ = self.request("GET", "/api/parts", cookie=biomed_cookie)
         self.assertEqual(status, 200)
         self.assertFalse(any(row["sku"] == "ICU-FILTER" for row in scoped_parts["parts"]))
