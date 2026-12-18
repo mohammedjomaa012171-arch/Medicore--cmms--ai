@@ -103,11 +103,19 @@ async function loadTab(tab = currentTab) {
       ]);
       const { assets } = assetResponse;
       const { recommendations } = recommendationResponse;
+      const scannedTag = new URLSearchParams(window.location.search).get("asset_tag");
+      const scannedAsset = scannedTag ? assets.find((asset) => asset.asset_tag === scannedTag) : null;
+      const scanNotice = !scannedTag ? "" : scannedAsset
+        ? '<div class="scan-result"><strong>' + (locale === "ar" ? "تم العثور على الجهاز" : "Scanned equipment found") + '</strong><p>' +
+          escapeHtml(scannedAsset.asset_tag + " — " + scannedAsset.name) + '</p><span>' +
+          escapeHtml(scannedAsset.department + " · " + scannedAsset.location) + '</span></div>'
+        : '<div class="notice" role="status">' + (locale === "ar" ? "لم يتم العثور على الجهاز في بيانات القسم المسموح بها. تحقق من الملصق أو صلاحيات الحساب." : "Equipment was not found in the data available to this department. Check the label or account permissions.") + '</div>';
       const assetForm = canWrite("assets") ? `<form id="asset-form" class="grid">${field("asset_tag", t("asset_tag"))}${field("name", t("equipment_name"))}${field("category", t("category"))}${field("department", t("department"))}
         ${field("manufacturer", t("manufacturer"), "text", false)}${field("model", t("model"), "text", false)}${field("serial_number", t("serial"), "text", false)}${field("location", t("location"), "text", false)}
         ${field("last_maintenance_date", t("last_maintenance"), "date", false)}${selectField("risk_level", t("risk"), [["low", t("low")], ["medium", t("medium")], ["high", t("high")]])}${field("pm_interval_days", t("pm_days"), "number")}
         <button type="submit">${t("add_equipment")}</button></form>` : "";
       view.innerHTML = `<div class="section-heading"><h2>${t("assets")}</h2></div>
+        ${scanNotice}
         ${assetForm}
         <h3>${t("equipment")}</h3>${table([t("tag"), t("equipment"), t("category"), t("department"), t("location"), t("risk")], assets.map((a) => [a.asset_tag, a.name, a.category, a.department, a.location, a.risk_level]))}
         ${user.role === "department_head" ? "" : `<h3>${t("next_pm")}</h3>${table([t("tag"), t("equipment"), t("due")], recommendations.map((r) => [r.asset_tag, r.name, `${r.due_date} (${r.status})`]))}`}
@@ -280,9 +288,9 @@ function qrRequestsTable(requests) {
     if (["approved", "printing", "printed"].includes(item.status)) actions += '<button class="secondary" data-qr-print="' + item.id + '">' + (locale === "ar" ? "فتح QR للطباعة" : "Open QR for printing") + "</button>";
     if (user.role === "administrator" && item.status === "approved") actions += ' <button data-qr-action="start" data-id="' + item.id + '">' + (locale === "ar" ? "بدء الطباعة" : "Start printing") + "</button>";
     if (user.role === "administrator" && ["approved", "printing", "printed"].includes(item.status)) actions += ' <button data-qr-action="printed" data-id="' + item.id + '">' + (locale === "ar" ? "تأكيد الطباعة" : "Confirm printed") + "</button>";
-    return "<tr><td>#" + item.id + "</td><td>" + escapeHtml(item.requester) + "</td><td>" + escapeHtml(item.asset_tag + " — " + item.asset_name) + "</td><td>" + item.quantity + "</td><td>" + escapeHtml(labels[item.status] || item.status) + "</td><td>" + item.reprint_count + "</td><td>" + (actions || "—") + "</td></tr>";
+    return "<tr><td>#" + item.id + "</td><td>" + escapeHtml(item.requester) + "</td><td>" + escapeHtml(item.department || "—") + "</td><td>" + escapeHtml(item.created_at || "—") + "</td><td>" + escapeHtml(item.asset_tag + " — " + item.asset_name) + "</td><td>" + item.quantity + "</td><td>" + escapeHtml(labels[item.status] || item.status) + "</td><td>" + item.reprint_count + "</td><td>" + (actions || "—") + "</td></tr>";
   }).join("");
-  return '<div class="table-wrap"><table><thead><tr><th>#</th><th>' + (locale === "ar" ? "مقدم الطلب" : "Requested by") + "</th><th>" + t("equipment") + "</th><th>" + (locale === "ar" ? "العدد" : "Qty") + "</th><th>" + t("status") + "</th><th>" + (locale === "ar" ? "إعادات الطباعة" : "Reprints") + '</th><th>' + (locale === "ar" ? "الإجراءات" : "Actions") + "</th></tr></thead><tbody>" + rows + "</tbody></table></div>";
+  return '<div class="table-wrap"><table><thead><tr><th>#</th><th>' + (locale === "ar" ? "مقدم الطلب" : "Requested by") + "</th><th>" + t("department") + "</th><th>" + (locale === "ar" ? "وقت الطلب (UTC)" : "Requested at (UTC)") + "</th><th>" + t("equipment") + "</th><th>" + (locale === "ar" ? "العدد" : "Qty") + "</th><th>" + t("status") + "</th><th>" + (locale === "ar" ? "إعادات الطباعة" : "Reprints") + '</th><th>' + (locale === "ar" ? "الإجراءات" : "Actions") + "</th></tr></thead><tbody>" + rows + "</tbody></table></div>";
 }
 function workOrdersTable(orders) {
   if (!orders.length) return `<p>${t("empty")}</p>`;
