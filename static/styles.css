@@ -43,3 +43,9 @@ html[dir="rtl"] .topbar { direction: rtl; }
   .topbar, main > :not(#app-panel), #app-panel > :not(#view), #view > :not(.printable-label), footer { display: none !important; }
   .printable-label { border: 1px solid #111; padding: 8mm; width: 60mm; color: #111; }
 }
+
+.risk-row { display: grid; grid-template-columns: minmax(180px, 1fr) auto; gap: .6rem; align-items: center; padding: .75rem 0; border-bottom: 1px solid #e4edf1; }
+.risk-row > div { grid-column: 1 / -1; color: #587082; }
+.scan-result { padding: 1rem; margin: .8rem 0; border: 1px solid #b9d9ca; border-radius: 8px; background: #f1faf5; }
+.scan-result p { margin: .3rem 0; font-weight: 700; color: #174d34; }
+@media (max-width: 640px) { .risk-row { grid-template-columns: 1fr; } }
