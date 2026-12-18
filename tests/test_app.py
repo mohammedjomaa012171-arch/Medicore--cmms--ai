@@ -96,8 +96,17 @@ class CMMSTest(unittest.TestCase):
         page = response.read().decode()
         self.assertEqual(response.status, 200)
         self.assertIn('lang="en" dir="ltr"', page)
+        self.assertIn('data-tab="founder" data-i18n="founder_workspace" hidden', page)
         self.assertIn("Content-Security-Policy", response.headers)
         connection.close()
+
+    def test_founder_workspace_is_localized_and_admin_gated_in_ui(self):
+        source = (Path(__file__).parent.parent / "static" / "app.js").read_text(encoding="utf-8")
+        for label in ("Founder workspace", "واجهة المؤسس", "MediCore overview", "نظرة عامة على MediCore"):
+            self.assertIn(label, source)
+        self.assertIn('if (user.role !== "administrator")', source)
+        self.assertIn('button.hidden = session.role !== "administrator"', source)
+        self.assertIn('request("/api/audit")', source)
 
     def test_requires_authentication_and_protects_mutations_with_csrf(self):
         status, body, _ = self.request("GET", "/api/assets")

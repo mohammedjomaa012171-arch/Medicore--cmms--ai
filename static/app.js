@@ -3,6 +3,12 @@ const text = {
     subtitle: "Biomedical equipment maintenance", logout: "Sign out", welcome: "Hospital Biomedical CMMS",
     login_hint: "Sign in with your hospital account.", username: "Username", password: "Password", sign_in: "Sign in",
     dashboard: "Maintenance dashboard", advisory_notice: "Maintenance suggestions are advisory only—not clinical decisions.",
+    founder_workspace: "Founder workspace", founder_welcome: "MediCore overview",
+    founder_scope: "Read-only operational overview. Use the existing sections for approved staff and maintenance actions.",
+    total_assets: "Registered equipment", active_orders: "Active work orders", overdue_pm: "Overdue PM advisories",
+    low_stock_items: "Low-stock parts", staff_accounts: "Staff accounts", recent_activity: "Recent activity",
+    open_equipment: "Open equipment", open_work_orders: "Open work orders", open_inventory: "Open inventory",
+    owner_role_note: "Visible to administrator accounts. This app does not independently verify GitHub repository ownership.",
     assets: "Equipment", work_orders: "Work orders", inventory: "Spare parts", reports: "Reports",
     footer: "Biomedical maintenance support only. Not a clinical record or decision-support system.",
     asset_tag: "Asset tag", equipment_name: "Equipment name", category: "Category", department: "Department",
@@ -30,6 +36,12 @@ const text = {
     subtitle: "صيانة الأجهزة الطبية الحيوية", logout: "تسجيل الخروج", welcome: "نظام إدارة صيانة الأجهزة الطبية",
     login_hint: "سجّل الدخول باستخدام حساب المستشفى.", username: "اسم المستخدم", password: "كلمة المرور", sign_in: "تسجيل الدخول",
     dashboard: "لوحة الصيانة", advisory_notice: "توصيات الصيانة إرشادية فقط وليست قرارات سريرية.",
+    founder_workspace: "واجهة المؤسس", founder_welcome: "نظرة عامة على MediCore",
+    founder_scope: "لوحة تشغيلية للقراءة فقط. استخدم الأقسام الحالية لإجراءات الصيانة وإدارة الموظفين المعتمدة.",
+    total_assets: "الأجهزة المسجلة", active_orders: "أوامر العمل النشطة", overdue_pm: "تنبيهات الصيانة المتأخرة",
+    low_stock_items: "قطع منخفضة المخزون", staff_accounts: "حسابات الموظفين", recent_activity: "أحدث الأنشطة",
+    open_equipment: "عرض الأجهزة", open_work_orders: "عرض أوامر العمل", open_inventory: "عرض المخزون",
+    owner_role_note: "تظهر لحسابات مسؤول النظام. لا يتحقق التطبيق بشكل مستقل من ملكية مستودع GitHub.",
     assets: "الأجهزة", work_orders: "أوامر العمل", inventory: "قطع الغيار", reports: "التقارير",
     footer: "دعم صيانة الأجهزة الطبية فقط. ليس سجلاً طبياً أو نظاماً لاتخاذ القرارات السريرية.",
     asset_tag: "رقم الأصل", equipment_name: "اسم الجهاز", category: "الفئة", department: "القسم",
@@ -96,7 +108,45 @@ async function loadTab(tab = currentTab) {
   document.querySelectorAll(".tabs button").forEach((button) => button.classList.toggle("active", button.dataset.tab === tab));
   const view = $("#view");
   try {
-    if (tab === "assets") {
+    if (tab === "founder") {
+      if (user.role !== "administrator") throw Object.assign(new Error(t("forbidden")), { status: 403 });
+      const [
+        { assets },
+        { work_orders: orders },
+        { parts },
+        { recommendations },
+        { users },
+        { events }
+      ] = await Promise.all([
+        request("/api/assets"),
+        request("/api/work-orders"),
+        request("/api/parts"),
+        request("/api/recommendations"),
+        request("/api/users"),
+        request("/api/audit")
+      ]);
+      const activeOrders = orders.filter((order) => !["completed", "cancelled"].includes(order.status));
+      const lowStock = parts.filter((part) => part.quantity_on_hand <= part.minimum_quantity);
+      view.innerHTML = `<div class="section-heading"><div><h2>${t("founder_welcome")}</h2><p>${t("founder_scope")}</p></div></div>
+        <p class="notice founder-note">${t("owner_role_note")}</p>
+        <div class="grid founder-metrics">
+          <div class="metric">${t("total_assets")}<strong>${assets.length}</strong></div>
+          <div class="metric">${t("active_orders")}<strong>${activeOrders.length}</strong></div>
+          <div class="metric">${t("overdue_pm")}<strong>${recommendations.filter((item) => item.status === "overdue").length}</strong></div>
+          <div class="metric">${t("low_stock_items")}<strong>${lowStock.length}</strong></div>
+          <div class="metric">${t("staff_accounts")}<strong>${users.length}</strong></div>
+        </div>
+        <div class="founder-actions">
+          <button type="button" class="secondary" data-open-tab="assets">${t("open_equipment")}</button>
+          <button type="button" class="secondary" data-open-tab="work-orders">${t("open_work_orders")}</button>
+          <button type="button" class="secondary" data-open-tab="parts">${t("open_inventory")}</button>
+        </div>
+        <h3>${t("recent_activity")}</h3>
+        ${table(["#", t("username"), t("action"), t("entity"), t("id"), t("utc")], events.slice(0, 8).map((event) => [event.id, event.actor || "—", event.action, event.entity, event.entity_id || "—", event.created_at]))}`;
+      view.querySelectorAll("[data-open-tab]").forEach((button) => {
+        button.addEventListener("click", () => loadTab(button.dataset.openTab));
+      });
+    } else if (tab === "assets") {
       const [assetResponse, recommendationResponse] = await Promise.all([
         request("/api/assets"),
         user.role === "department_head" ? Promise.resolve({ recommendations: [] }) : request("/api/recommendations")
@@ -274,7 +324,7 @@ async function enterApp(session) {
       parts: ["administrator", "biomedical_engineer", "technician"],
       reports: ["administrator", "biomedical_engineer", "department_head"]
     };
-    if (button.dataset.tab === "users") {
+    if (button.dataset.tab === "founder" || button.dataset.tab === "users") {
       button.hidden = session.role !== "administrator";
     } else {
       button.hidden = Boolean(restrictedTo[button.dataset.tab] && !restrictedTo[button.dataset.tab].includes(session.role));

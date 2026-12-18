@@ -28,6 +28,8 @@ SQLite is appropriate for a local single-site demonstration and keeps setup simp
 | Technician | Read equipment/parts; create and update work orders; maintenance advisories |
 | Department head | Read equipment, work orders, and reports |
 
+Administrator accounts also see a bilingual, read-only founder overview with equipment, active-work-order, overdue preventive-maintenance, low-stock, staff, and recent audit summaries. It links to the existing management screens rather than adding new privileged actions. The current account system uses the `administrator` role and does not independently verify GitHub repository ownership; the founder tab follows that existing authorization boundary.
+
 This is a foundation, not a production deployment. It intentionally has no external AI model or network dependency. PM recommendations are transparent due-date rules and always marked advisory.
 
 ## Requirements

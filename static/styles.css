@@ -18,9 +18,12 @@ button:hover { background: #05646d; }
 button.secondary, nav button { background: #e8f0f4; color: #15384d; }
 .welcome-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
 .notice { max-width: 460px; border-inline-start: 4px solid #e6a333; padding: .6rem .8rem; background: #fff8e9; color: #634615; border-radius: 4px; }
+.founder-note { max-width: none; margin-block: 0 1rem; }
 .tabs { display: flex; gap: .5rem; flex-wrap: wrap; margin-bottom: 1rem; }
 .tabs button.active { background: #087c86; color: white; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: .8rem; }
+.founder-metrics { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+.founder-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-block: 1rem; }
 .metric { background: #edf6f7; border-radius: 8px; padding: 1rem; }
 .metric strong { display: block; font-size: 1.5rem; color: #087c86; }
 .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
