@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS users (
     username TEXT PRIMARY KEY,
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('administrator','biomedical_engineer','technician','department_head')),
+    department TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS assets (
@@ -76,6 +77,7 @@ CREATE TABLE IF NOT EXISTS parts (
     quantity_on_hand INTEGER NOT NULL CHECK (quantity_on_hand >= 0),
     minimum_quantity INTEGER NOT NULL DEFAULT 0 CHECK (minimum_quantity >= 0),
     unit TEXT NOT NULL DEFAULT 'piece',
+    department TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS work_order_parts (
@@ -118,6 +120,12 @@ def connect_db(path: str) -> sqlite3.Connection:
 def initialize_database(path: str) -> None:
     with connect_db(path) as db:
         db.executescript(SCHEMA)
+        user_columns = {row["name"] for row in db.execute("PRAGMA table_info(users)")}
+        if "department" not in user_columns:
+            db.execute("ALTER TABLE users ADD COLUMN department TEXT NOT NULL DEFAULT ''")
+        part_columns = {row["name"] for row in db.execute("PRAGMA table_info(parts)")}
+        if "department" not in part_columns:
+            db.execute("ALTER TABLE parts ADD COLUMN department TEXT NOT NULL DEFAULT ''")
 
 
 def hash_password(password: str) -> str:
@@ -221,13 +229,15 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
             if not session:
                 raise PermissionError("Authentication required")
             with connect_db(db_path) as db:
-                user = db.execute("SELECT username, role FROM users WHERE username = ?", (session["username"],)).fetchone()
+                user = db.execute("SELECT username, role, department FROM users WHERE username = ?", (session["username"],)).fetchone()
             if not user:
                 raise PermissionError("Authentication required")
             if permission:
                 granted = PERMISSIONS[user["role"]]
                 if "*" not in granted and permission not in granted:
                     raise PermissionError("Insufficient role permissions")
+            if user["role"] != "administrator" and not user["department"].strip():
+                raise PermissionError("Account is not assigned to a department")
             if self.command not in ("GET", "HEAD"):
                 if not hmac.compare_digest(self.headers.get("X-CSRF-Token", ""), session.get("csrf", "")):
                     raise PermissionError("Invalid CSRF token")
@@ -249,12 +259,15 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
             try:
                 if path == "/api/session":
                     session, user = self.require_session()
-                    self.send_json(200, {"username": user["username"], "role": user["role"], "csrf_token": session["csrf"]})
+                    self.send_json(200, {"username": user["username"], "role": user["role"], "department": user["department"], "csrf_token": session["csrf"]})
                 elif path == "/api/assets":
-                    self.require_session("assets:read")
+                    _, user = self.require_session("assets:read")
                     query = parse_qs(urlparse(self.path).query)
                     with connect_db(db_path) as db:
-                        rows = db.execute("SELECT * FROM assets ORDER BY asset_tag").fetchall()
+                        if user["role"] == "administrator":
+                            rows = db.execute("SELECT * FROM assets ORDER BY asset_tag").fetchall()
+                        else:
+                            rows = db.execute("SELECT * FROM assets WHERE department=? ORDER BY asset_tag", (user["department"],)).fetchall()
                     assets = [dict(row) for row in rows]
                     if query.get("active") == ["true"]:
                         assets = [asset for asset in assets if asset["active"]]
@@ -279,9 +292,12 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                     orders = [dict(row) | {"parts_used": by_order.get(row["id"], [])} for row in rows]
                     self.send_json(200, {"work_orders": orders})
                 elif path == "/api/parts":
-                    self.require_session("parts:read")
+                    _, user = self.require_session("parts:read")
                     with connect_db(db_path) as db:
-                        rows = db.execute("SELECT * FROM parts ORDER BY name").fetchall()
+                        if user["role"] == "administrator":
+                            rows = db.execute("SELECT * FROM parts ORDER BY name").fetchall()
+                        else:
+                            rows = db.execute("SELECT * FROM parts WHERE department=? ORDER BY name", (user["department"],)).fetchall()
                     self.send_json(200, {"parts": [dict(row) for row in rows]})
                 elif path == "/api/reports":
                     self.require_session("reports:read")
@@ -305,10 +321,13 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                         "by_asset": [dict(row) for row in by_asset],
                     })
                 elif path == "/api/recommendations":
-                    self.require_session("recommendations:read")
+                    _, user = self.require_session("recommendations:read")
                     today = date.today()
                     with connect_db(db_path) as db:
-                        assets = db.execute("SELECT * FROM assets WHERE active=1 ORDER BY asset_tag").fetchall()
+                        if user["role"] == "administrator":
+                            assets = db.execute("SELECT * FROM assets WHERE active=1 ORDER BY asset_tag").fetchall()
+                        else:
+                            assets = db.execute("SELECT * FROM assets WHERE active=1 AND department=? ORDER BY asset_tag", (user["department"],)).fetchall()
                     items = []
                     for asset in assets:
                         last = date.fromisoformat(asset["last_maintenance_date"]) if asset["last_maintenance_date"] else None
@@ -362,7 +381,7 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                     if not username or len(username) > 80 or len(password) > 256:
                         raise ValueError("Invalid username or password length")
                     with connect_db(db_path) as db:
-                        user = db.execute("SELECT username, role, password_hash FROM users WHERE username=?", (username,)).fetchone()
+                        user = db.execute("SELECT username, role, department, password_hash FROM users WHERE username=?", (username,)).fetchone()
                         if not user or not verify_password(password, user["password_hash"]):
                             add_audit(db, username or None, "login_failed", "authentication")
                             self.send_json(401, {"error": "Invalid username or password"})
@@ -376,7 +395,7 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                         add_audit(db, user["username"], "login", "authentication")
                     expires = self.set_cookie(SESSION_COOKIE, session, SESSION_SECONDS, True)
                     clear_preflight = self.set_cookie(CSRF_COOKIE, "", 0, True)
-                    self.send_json(200, {"username": user["username"], "role": user["role"], "csrf_token": csrf}, [expires, clear_preflight])
+                    self.send_json(200, {"username": user["username"], "role": user["role"], "department": user["department"], "csrf_token": csrf}, [expires, clear_preflight])
                 elif path == "/api/logout":
                     _, user = self.require_session()
                     with connect_db(db_path) as db:
@@ -392,24 +411,28 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                     if not isinstance(password, str) or not password or len(password) > 256:
                         raise ValueError("password is required and must be at most 256 characters")
                     role = body.get("role")
+                    department = self.required_text(body, "department", 120) if role != "administrator" else (self.optional_text(body, "department", 120) or "*")
                     if len(password) < 12:
                         raise ValueError("Password must contain at least 12 characters")
                     if role not in ROLES:
                         raise ValueError("Invalid role")
                     with connect_db(db_path) as db:
                         db.execute(
-                            "INSERT INTO users(username,password_hash,role,created_at) VALUES (?,?,?,?)",
-                            (username, hash_password(password), role, utc_now()),
+                            "INSERT INTO users(username,password_hash,role,department,created_at) VALUES (?,?,?,?,?)",
+                            (username, hash_password(password), role, department, utc_now()),
                         )
                         add_audit(db, user["username"], "create", "user", username, {"role": role})
-                    self.send_json(201, {"username": username, "role": role})
+                    self.send_json(201, {"username": username, "role": role, "department": department})
                 elif path == "/api/assets":
                     _, user = self.require_session("assets:write")
                     body = self.read_json()
                     asset_tag = self.required_text(body, "asset_tag", 64)
                     name = self.required_text(body, "name", 160)
                     category = self.required_text(body, "category", 100)
-                    department = self.required_text(body, "department", 120)
+                    requested_department = self.required_text(body, "department", 120)
+                    department = requested_department if user["role"] == "administrator" else user["department"]
+                    if user["role"] != "administrator" and requested_department != department:
+                        raise PermissionError("Cannot create equipment outside your assigned department")
                     risk = body.get("risk_level", "medium")
                     interval = self.integer(body, "pm_interval_days", minimum=1)
                     if risk not in ("low", "medium", "high"):
@@ -451,8 +474,9 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                     if not isinstance(used_parts, list):
                         raise ValueError("parts_used must be a list")
                     with connect_db(db_path) as db:
-                        if not db.execute("SELECT id FROM assets WHERE id=? AND active=1", (asset_id,)).fetchone():
-                            raise LookupError("Active asset not found")
+                        asset = db.execute("SELECT id, department FROM assets WHERE id=? AND active=1", (asset_id,)).fetchone()
+                        if not asset or (user["role"] != "administrator" and asset["department"] != user["department"]):
+                            raise LookupError("Active asset not found in your department")
                         now = utc_now()
                         cursor = db.execute(
                             "INSERT INTO work_orders(asset_id,kind,priority,description,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?)",
@@ -469,7 +493,7 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                                 or isinstance(quantity, bool) or not isinstance(quantity, int) or quantity < 1
                             ):
                                 raise ValueError("Each part requires integer part_id and positive quantity")
-                            updated = db.execute("UPDATE parts SET quantity_on_hand=quantity_on_hand-? WHERE id=? AND quantity_on_hand>=?", (quantity, part_id, quantity))
+                            updated = db.execute("UPDATE parts SET quantity_on_hand=quantity_on_hand-? WHERE id=? AND quantity_on_hand>=? AND department=?", (quantity, part_id, quantity, asset["department"]))
                             if updated.rowcount != 1:
                                 raise ValueError(f"Part {part_id} does not exist or has insufficient stock")
                             db.execute("INSERT INTO work_order_parts(work_order_id,part_id,quantity) VALUES (?,?,?)", (order_id, part_id, quantity))
@@ -484,8 +508,8 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                     minimum = self.integer(body, "minimum_quantity", minimum=0, default=0)
                     with connect_db(db_path) as db:
                         cursor = db.execute(
-                            "INSERT INTO parts(sku,name,quantity_on_hand,minimum_quantity,unit,created_at) VALUES (?,?,?,?,?,?)",
-                            (sku, name, quantity, minimum, self.optional_text(body, "unit", 40) or "piece", utc_now()),
+                            "INSERT INTO parts(sku,name,quantity_on_hand,minimum_quantity,unit,department,created_at) VALUES (?,?,?,?,?,?,?)",
+                            (sku, name, quantity, minimum, self.optional_text(body, "unit", 40) or "piece", user["department"], utc_now()),
                         )
                         part_id = cursor.lastrowid
                         add_audit(db, user["username"], "create", "part", part_id, {"sku": sku})
@@ -507,8 +531,8 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                         raise ValueError("Invalid work-order status")
                     downtime = self.integer(body, "downtime_minutes", minimum=0, default=0)
                     with connect_db(db_path) as db:
-                        order = db.execute("SELECT status, kind, asset_id FROM work_orders WHERE id=?", (order_id,)).fetchone()
-                        if not order:
+                        order = db.execute("SELECT w.status, w.kind, w.asset_id, a.department FROM work_orders w JOIN assets a ON a.id=w.asset_id WHERE w.id=?", (order_id,)).fetchone()
+                        if not order or (user["role"] != "administrator" and order["department"] != user["department"]):
                             raise LookupError("Work order not found")
                         if order["status"] == "completed":
                             raise ValueError("Completed work orders are final; create a follow-up order for further work")
@@ -527,7 +551,7 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                     body = self.read_json()
                     delta = self.integer(body, "quantity_delta", nonzero=True)
                     with connect_db(db_path) as db:
-                        result = db.execute("UPDATE parts SET quantity_on_hand=quantity_on_hand+? WHERE id=? AND quantity_on_hand+?>=0", (delta, part_id, delta))
+                        result = db.execute("UPDATE parts SET quantity_on_hand=quantity_on_hand+? WHERE id=? AND quantity_on_hand+?>=0 AND department=?", (delta, part_id, delta, user["department"])) if user["role"] != "administrator" else db.execute("UPDATE parts SET quantity_on_hand=quantity_on_hand+? WHERE id=? AND quantity_on_hand+?>=0", (delta, part_id, delta))
                         if result.rowcount != 1:
                             if not db.execute("SELECT id FROM parts WHERE id=?", (part_id,)).fetchone():
                                 raise LookupError("Part not found")
@@ -605,7 +629,7 @@ def ensure_initial_admin(db_path: str, username: str | None, password: str | Non
             )
         db.execute(
             "INSERT INTO users(username,password_hash,role,created_at) VALUES (?,?,?,?)",
-            (username.strip(), hash_password(password), "administrator", utc_now()),
+            (username.strip(), hash_password(password), "administrator", "*", utc_now()),
         )
         add_audit(db, username.strip(), "bootstrap", "user", username.strip(), {"role": "administrator"})
 
