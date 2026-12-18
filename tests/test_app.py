@@ -1,10 +1,14 @@
+from contextlib import redirect_stderr
+from io import StringIO
 import json
+import sqlite3
 import tempfile
 import threading
 import unittest
 from datetime import date
 from http.client import HTTPConnection
 from pathlib import Path
+from unittest.mock import patch
 
 import app
 
@@ -23,6 +27,14 @@ class CMMSTest(unittest.TestCase):
             db.execute(
                 "INSERT INTO users(username,password_hash,role,created_at) VALUES (?,?,?,?)",
                 ("head", app.hash_password("department head password"), "department_head", app.utc_now()),
+            )
+            db.execute(
+                "INSERT INTO users(username,password_hash,role,created_at) VALUES (?,?,?,?)",
+                ("engineer", app.hash_password("biomedical engineer password"), "biomedical_engineer", app.utc_now()),
+            )
+            db.execute(
+                "INSERT INTO users(username,password_hash,role,created_at) VALUES (?,?,?,?)",
+                ("technician", app.hash_password("technician account password"), "technician", app.utc_now()),
             )
         cls.server = app.create_server(cls.db_path, b"test-signing-key-with-at-least-32-bytes", port=0)
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
@@ -52,6 +64,20 @@ class CMMSTest(unittest.TestCase):
         cookies = response.headers.get_all("Set-Cookie") or []
         connection.close()
         return response.status, result, cookies
+
+    def raw_request(self, method, path, body, cookie="", csrf="", content_type="application/json"):
+        connection = HTTPConnection(self.host, self.port)
+        headers = {"Content-Type": content_type}
+        if cookie:
+            headers["Cookie"] = cookie
+        if csrf:
+            headers["X-CSRF-Token"] = csrf
+        connection.request(method, path, body=body, headers=headers)
+        response = connection.getresponse()
+        data = response.read()
+        result = json.loads(data) if response.getheader("Content-Type", "").startswith("application/json") and data else None
+        connection.close()
+        return response.status, result
 
     def authenticate(self, username="admin", password="correct horse battery staple"):
         status, challenge, cookies = self.request("GET", "/api/csrf")
@@ -124,6 +150,110 @@ class CMMSTest(unittest.TestCase):
         self.assertEqual(status, 403)
         status, _, _ = self.request("GET", "/api/users", cookie=cookie)
         self.assertEqual(status, 403)
+
+    def test_api_read_and_write_route_permissions_for_every_role(self):
+        credentials = {
+            "administrator": ("admin", "correct horse battery staple"),
+            "biomedical_engineer": ("engineer", "biomedical engineer password"),
+            "technician": ("technician", "technician account password"),
+            "department_head": ("head", "department head password"),
+        }
+        read_permissions = {
+            "/api/session": {"administrator", "biomedical_engineer", "technician", "department_head"},
+            "/api/assets": {"administrator", "biomedical_engineer", "technician", "department_head"},
+            "/api/work-orders": {"administrator", "biomedical_engineer", "technician", "department_head"},
+            "/api/parts": {"administrator", "biomedical_engineer", "technician"},
+            "/api/reports": {"administrator", "biomedical_engineer", "department_head"},
+            "/api/recommendations": {"administrator", "biomedical_engineer", "technician"},
+            "/api/users": {"administrator"},
+            "/api/audit": {"administrator"},
+        }
+        write_permissions = {
+            ("POST", "/api/users"): {"administrator"},
+            ("POST", "/api/assets"): {"administrator", "biomedical_engineer"},
+            ("POST", "/api/work-orders"): {"administrator", "biomedical_engineer", "technician"},
+            ("POST", "/api/parts"): {"administrator", "biomedical_engineer"},
+            ("PATCH", "/api/work-orders/not-an-id"): {"administrator", "biomedical_engineer", "technician"},
+            ("PATCH", "/api/parts/not-an-id"): {"administrator", "biomedical_engineer"},
+        }
+
+        for role, (username, password) in credentials.items():
+            cookie, csrf = self.authenticate(username, password)
+            for path, allowed_roles in read_permissions.items():
+                with self.subTest(role=role, method="GET", path=path):
+                    status, _, _ = self.request("GET", path, cookie=cookie)
+                    self.assertEqual(status, 200 if role in allowed_roles else 403)
+            for (method, path), allowed_roles in write_permissions.items():
+                with self.subTest(role=role, method=method, path=path):
+                    status, _, _ = self.request(method, path, {}, cookie, csrf)
+                    self.assertEqual(status, 400 if role in allowed_roles else 403)
+            with self.subTest(role=role, method="POST", path="/api/logout"):
+                status, _, _ = self.request("POST", "/api/logout", {}, cookie, csrf)
+                self.assertEqual(status, 200)
+
+    def test_request_validation_rejects_malformed_wrong_type_and_oversized_json(self):
+        status, response = self.raw_request("POST", "/api/login", b"{")
+        self.assertEqual(status, 400)
+        self.assertIn("error", response)
+
+        status, response = self.raw_request("POST", "/api/login", b"{}", content_type="text/plain")
+        self.assertEqual(status, 400)
+        self.assertIn("application/json", response["error"])
+
+        status, response = self.raw_request("POST", "/api/login", b"[]")
+        self.assertEqual(status, 400)
+        self.assertIn("JSON body must be an object", response["error"])
+
+        status, response = self.raw_request("POST", "/api/login", b"x" * 1_000_001)
+        self.assertEqual(status, 400)
+        self.assertIn("between 1 byte and 1 MB", response["error"])
+
+    def test_mutation_validation_rejects_missing_oversized_and_unknown_resource_fields(self):
+        cookie, csrf = self.authenticate()
+        status, response, _ = self.request(
+            "POST", "/api/assets", {"asset_tag": "MISSING"}, cookie, csrf
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("name is required", response["error"])
+
+        status, response, _ = self.request(
+            "POST", "/api/assets",
+            {
+                "asset_tag": "LONG-NAME",
+                "name": "x" * 161,
+                "category": "Monitor",
+                "department": "Ward",
+                "pm_interval_days": 30,
+            },
+            cookie, csrf,
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("name is required", response["error"])
+
+        status, response, _ = self.request(
+            "PATCH", "/api/work-orders/99999",
+            {"status": "open", "downtime_minutes": 0},
+            cookie, csrf,
+        )
+        self.assertEqual(status, 404)
+        self.assertIn("Work order not found", response["error"])
+
+        status, response, _ = self.request(
+            "PATCH", "/api/parts/99999", {"quantity_delta": 1}, cookie, csrf
+        )
+        self.assertEqual(status, 404)
+        self.assertIn("Part not found", response["error"])
+
+    def test_database_failures_return_generic_error_without_details(self):
+        cookie, _ = self.authenticate()
+        logs = StringIO()
+        with patch("app.connect_db", side_effect=sqlite3.OperationalError("private database path")):
+            with redirect_stderr(logs):
+                status, response, _ = self.request("GET", "/api/assets", cookie=cookie)
+        self.assertEqual(status, 500)
+        self.assertEqual(response, {"error": "Internal server error"})
+        self.assertNotIn("private database path", logs.getvalue())
+        self.assertIn("OperationalError", logs.getvalue())
 
     def test_work_order_inventory_audit_and_downtime_report(self):
         cookie, csrf = self.authenticate()

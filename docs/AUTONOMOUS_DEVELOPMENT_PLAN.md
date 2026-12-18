@@ -27,9 +27,9 @@ Before each implementation increment, record the existing functions and public i
 ## Ordered backlog
 
 ### P0 — Establish correctness and safety
-- [ ] Inspect all routes and build a route/role permission matrix.
-- [ ] Expand authorization tests to cover every route and each role, including negative cases.
-- [ ] Add validation tests for malformed JSON, missing fields, oversized values, invalid IDs, and database failures.
+- [x] Inspect all API routes and encode the role permission matrix in focused tests.
+- [x] Expand authorization tests to cover every API read/write route and each role, including negative cases.
+- [x] Add validation tests for malformed JSON, missing fields, oversized requests/values, invalid IDs, and database failures.
 - [ ] Review session expiry, logout, cookie flags, secret handling, CSRF, and password policy; implement safe improvements with tests.
 - [ ] Add database backup/restore instructions and a tested backup/restore utility suitable for Windows.
 - [ ] Add migration/versioning strategy before any schema expansion.
@@ -78,6 +78,13 @@ Before each implementation increment, record the existing functions and public i
 - [x] This durable roadmap created.
 - [ ] No autonomous coding runtime has been activated by these instruction files alone.
 - [ ] No tests have been run as part of this bootstrap change.
+
+### API authorization and input validation
+- [x] Tested read permissions for session, assets, work orders, parts, reports, recommendations, users, and audit endpoints across all four roles.
+- [x] Tested create/update permissions for user, asset, work-order, and inventory endpoints across all four roles; forbidden access remains denied server-side.
+- [x] Added malformed/non-object/wrong-content-type/over-1-MB request tests, missing/oversized field checks, invalid resource ID checks, and generic database-error response coverage.
+- [x] Restricted unexpected-error logs to exception class names so database paths/details are not emitted.
+- [ ] Session revocation remains open; a durable server-side session store should follow an explicit migration/versioning design rather than a process-local workaround.
 
 ## Run completion report template
 - Completed:
