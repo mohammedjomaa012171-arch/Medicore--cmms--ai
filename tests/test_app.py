@@ -543,9 +543,9 @@ class CMMSTest(unittest.TestCase):
         with app.connect_db(self.db_path) as db:
             db.execute(
                 "INSERT INTO users(username,password_hash,role,department,created_at) VALUES (?,?,?,?,?)",
-                ("ward-biomed", app.hash_password("ward biomedical password"), "biomedical_engineer", "Ward", app.utc_now()),
+                ("risk-ward-biomed", app.hash_password("risk ward biomedical password"), "biomedical_engineer", "Ward", app.utc_now()),
             )
-        ward_cookie, _ = self.authenticate("ward-biomed", "ward biomedical password")
+        ward_cookie, _ = self.authenticate("risk-ward-biomed", "risk ward biomedical password")
         status, _, _ = self.request(
             "GET", "/api/ai/risk?asset_id=" + str(asset["id"]),
             cookie=ward_cookie,
