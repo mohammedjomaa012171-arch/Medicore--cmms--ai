@@ -289,9 +289,25 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                     sql += " ORDER BY w.created_at DESC"
                     with connect_db(db_path) as db:
                         rows = db.execute(sql, params).fetchall()
-                        parts = db.execute(
-                            "SELECT wp.work_order_id, p.sku, p.name, wp.quantity FROM work_order_parts wp JOIN parts p ON p.id=wp.part_id"
-                        ).fetchall()
+                        if user["role"] == "administrator":
+                            parts = db.execute(
+                                """SELECT wp.work_order_id, p.sku, p.name, wp.quantity
+                                   FROM work_order_parts wp
+                                   JOIN parts p ON p.id=wp.part_id
+                                   JOIN work_orders w ON w.id=wp.work_order_id
+                                   JOIN assets a ON a.id=w.asset_id
+                                   WHERE p.department=a.department"""
+                            ).fetchall()
+                        else:
+                            parts = db.execute(
+                                """SELECT wp.work_order_id, p.sku, p.name, wp.quantity
+                                   FROM work_order_parts wp
+                                   JOIN parts p ON p.id=wp.part_id
+                                   JOIN work_orders w ON w.id=wp.work_order_id
+                                   JOIN assets a ON a.id=w.asset_id
+                                   WHERE a.department=? AND p.department=a.department""",
+                                (user["department"],),
+                            ).fetchall()
                     by_order: dict[int, list[dict]] = {}
                     for part in parts:
                         by_order.setdefault(part["work_order_id"], []).append({"sku": part["sku"], "name": part["name"], "quantity": part["quantity"]})
