@@ -18,10 +18,10 @@ class CMMSTest(unittest.TestCase):
         with app.connect_db(cls.db_path) as db:
             db.execute(
                 "INSERT INTO users(username,password_hash,role,department,created_at) VALUES (?,?,?,?,?)",
-                ("admin", app.hash_password("correct horse battery staple"), "administrator", app.utc_now()),
+                ("admin", app.hash_password("correct horse battery staple"), "administrator", "*", app.utc_now()),
             )
             db.execute(
-                "INSERT INTO users(username,password_hash,role,created_at) VALUES (?,?,?,?)",
+                "INSERT INTO users(username,password_hash,role,department,created_at) VALUES (?,?,?,?,?)",
                 ("head", app.hash_password("department head password"), "department_head", "Ward", app.utc_now()),
             )
         cls.server = app.create_server(cls.db_path, b"test-signing-key-with-at-least-32-bytes", port=0)
@@ -186,7 +186,7 @@ class CMMSTest(unittest.TestCase):
         cookie, csrf = self.authenticate()
         status, result, _ = self.request(
             "POST", "/api/users",
-            {"username": "biomed-1", "password": "biomedical team password", "role": "biomedical_engineer"},
+            {"username": "biomed-1", "password": "biomedical team password", "role": "biomedical_engineer", "department": "Ward"},
             cookie, csrf,
         )
         self.assertEqual(status, 201)
