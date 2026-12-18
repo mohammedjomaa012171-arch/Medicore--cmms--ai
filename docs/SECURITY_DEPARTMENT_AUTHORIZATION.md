@@ -11,11 +11,11 @@ This branch adds database-backed department assignment and enforces department s
 - Work orders inherit their scope from the linked asset; list, create, and status-update handlers enforce that relationship.
 - Parts have an owning department. Non-admin list and quantity-adjustment operations are scoped; consumption during work-order creation must use stock belonging to the asset's department.
 - Reports and preventive-maintenance recommendations are restricted to assets in the user's department.
-- User management and audit-log access remain administrator-only.
+- User management and audit-log access remain administrator-only. Administrators can assign departments to existing accounts with `PATCH /api/users/{username}` and reassign legacy spare parts with `PATCH /api/parts/{id}` using a department field.
 - Mutating requests continue to require the session CSRF token.
 
 ## Database migration
-The startup initializer adds `users.department` and `parts.department` using additive SQLite ALTER TABLE operations when missing. Existing non-admin accounts receive an empty department and are deliberately denied API access until an administrator assigns them to a department. Existing parts also receive an empty department and must be assigned before use by department staff. Existing asset department values are preserved.
+The startup initializer adds `users.department` and `parts.department` using additive SQLite ALTER TABLE operations when missing. Existing non-admin accounts receive an empty department and are deliberately denied API access until an administrator assigns them to a department. Existing parts also receive an empty department and must be assigned through the administrator-only parts PATCH route before use by department staff. Existing asset department values are preserved.
 
 ## Required validation before multi-department pilot
 1. Run `python -m unittest discover -s tests -v` on Windows and confirm every test passes.
