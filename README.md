@@ -97,3 +97,10 @@ node --check static/app.js
 ```
 
 No existing runtime dependencies or API routes are changed by the architecture documentation and CI additions.
+
+
+## Compliance-by-design documentation
+
+The initial compliance baseline is maintained in [docs/compliance/](docs/compliance/COMPLIANCE_SCOPE.md). It defines the intended purpose and exclusions, a jurisdiction-aware compliance register, legal questions requiring authoritative review, security/privacy controls, software lifecycle practices, verification gates, and AI governance.
+
+These documents are a planning and engineering baseline only. They do not establish certification, legal compliance, Ministry approval, or production readiness. Sudan-specific legal and regulatory questions require current official sources and qualified local review. Conditional medical-device standards must be assessed against the actual intended purpose and classification.
