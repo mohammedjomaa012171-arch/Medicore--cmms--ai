@@ -7,6 +7,7 @@ import base64
 import hashlib
 import hmac
 import json
+import io
 import os
 import secrets
 import sqlite3
@@ -83,6 +84,24 @@ CREATE TABLE IF NOT EXISTS work_order_parts (
     part_id INTEGER NOT NULL REFERENCES parts(id),
     quantity INTEGER NOT NULL CHECK (quantity > 0),
     PRIMARY KEY (work_order_id, part_id)
+);
+CREATE TABLE IF NOT EXISTS qr_print_requests (
+    id INTEGER PRIMARY KEY,
+    asset_id INTEGER NOT NULL REFERENCES assets(id),
+    requester TEXT NOT NULL REFERENCES users(username),
+    department TEXT NOT NULL,
+    quantity INTEGER NOT NULL CHECK (quantity BETWEEN 1 AND 100),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','printing','printed','rejected')),
+    priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('normal','urgent')),
+    print_station TEXT NOT NULL DEFAULT 'Hospital Biomedical Print Station',
+    label_material TEXT NOT NULL DEFAULT 'PET polyester, permanent acrylic adhesive',
+    cleaning_compatibility TEXT NOT NULL DEFAULT 'Validate against hospital disinfectants before deployment',
+    approved_by TEXT REFERENCES users(username),
+    printed_by TEXT REFERENCES users(username),
+    printed_at TEXT,
+    reprint_count INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS audit_log (
     id INTEGER PRIMARY KEY,
@@ -324,6 +343,44 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                                 "advisory_only": True,
                             })
                     self.send_json(200, {"recommendations": items, "scope": "maintenance scheduling only; not a clinical decision"})
+                elif path == "/api/qr-requests":
+                    _, user = self.require_session()
+                    with connect_db(db_path) as db:
+                        rows = db.execute(
+                            """SELECT q.*, a.asset_tag, a.name AS asset_name
+                               FROM qr_print_requests q JOIN assets a ON a.id=q.asset_id
+                               ORDER BY CASE q.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 WHEN 'printing' THEN 2 ELSE 3 END, q.created_at DESC
+                               LIMIT 200"""
+                        ).fetchall()
+                    self.send_json(200, {"requests": [dict(row) for row in rows], "print_station": "Hospital Biomedical Print Station"})
+                elif path.startswith("/api/qr-requests/") and path.endswith("/svg"):
+                    self.require_session("assets:read")
+                    request_id = int(path.split("/")[-2])
+                    with connect_db(db_path) as db:
+                        row = db.execute(
+                            "SELECT q.id, a.asset_tag, a.name FROM qr_print_requests q JOIN assets a ON a.id=q.asset_id WHERE q.id=? AND q.status IN ('approved','printing','printed')",
+                            (request_id,),
+                        ).fetchone()
+                    if not row:
+                        raise LookupError("Approved QR print request not found")
+                    try:
+                        import segno
+                    except ImportError:
+                        raise ValueError("QR generation dependency missing. Install requirements.txt first.")
+                    base_url = os.environ.get("CMMS_PUBLIC_BASE_URL", "").rstrip("/")
+                    if not base_url:
+                        base_url = f"http://{self.headers.get('Host', 'localhost')}"
+                    target = f"{base_url}/?asset_tag={row['asset_tag']}"
+                    qr = segno.make(target, error="m")
+                    output = io.BytesIO()
+                    qr.save(output, kind="svg", scale=6, border=2, dark="#102A3A", light="#FFFFFF")
+                    body = output.getvalue()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_security_headers()
+                    self.end_headers()
+                    self.wfile.write(body)
                 elif path == "/api/audit":
                     self.require_session()
                     _, user = self.require_session()
@@ -403,6 +460,28 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                         )
                         add_audit(db, user["username"], "create", "user", username, {"role": role})
                     self.send_json(201, {"username": username, "role": role})
+                elif path == "/api/qr-requests":
+                    _, user = self.require_session("assets:read")
+                    body = self.read_json()
+                    asset_id = self.integer(body, "asset_id", minimum=1)
+                    quantity = self.integer(body, "quantity", minimum=1)
+                    if quantity > 100:
+                        raise ValueError("quantity cannot exceed 100")
+                    priority = body.get("priority", "normal")
+                    if priority not in ("normal", "urgent"):
+                        raise ValueError("Invalid print priority")
+                    with connect_db(db_path) as db:
+                        asset = db.execute("SELECT id, department, asset_tag FROM assets WHERE id=? AND active=1", (asset_id,)).fetchone()
+                        if not asset:
+                            raise LookupError("Active asset not found")
+                        cursor = db.execute(
+                            """INSERT INTO qr_print_requests(asset_id,requester,department,quantity,priority,created_at,updated_at)
+                               VALUES (?,?,?,?,?,?,?)""",
+                            (asset_id, user["username"], asset["department"], quantity, priority, utc_now(), utc_now()),
+                        )
+                        request_id = cursor.lastrowid
+                        add_audit(db, user["username"], "request_print", "qr_print_request", request_id, {"asset_tag": asset["asset_tag"], "quantity": quantity})
+                    self.send_json(201, {"id": request_id, "status": "pending", "requester": user["username"]})
                 elif path == "/api/assets":
                     _, user = self.require_session("assets:write")
                     body = self.read_json()
@@ -498,7 +577,32 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
         def do_PATCH(self) -> None:
             path = urlparse(self.path).path
             try:
-                if path.startswith("/api/work-orders/"):
+                if path.startswith("/api/qr-requests/"):
+                    _, user = self.require_session()
+                    request_id = int(path.rsplit("/", 1)[1])
+                    body = self.read_json()
+                    action = body.get("action")
+                    if user["role"] != "administrator":
+                        raise PermissionError("Only an administrator can approve or complete QR printing")
+                    with connect_db(db_path) as db:
+                        item = db.execute("SELECT * FROM qr_print_requests WHERE id=?", (request_id,)).fetchone()
+                        if not item:
+                            raise LookupError("QR print request not found")
+                        now = utc_now()
+                        if action == "approve" and item["status"] == "pending":
+                            db.execute("UPDATE qr_print_requests SET status='approved', approved_by=?, updated_at=? WHERE id=?", (user["username"], now, request_id))
+                        elif action == "start" and item["status"] == "approved":
+                            db.execute("UPDATE qr_print_requests SET status='printing', updated_at=? WHERE id=?", (now, request_id))
+                        elif action == "printed" and item["status"] in ("approved", "printing", "printed"):
+                            reprints = item["reprint_count"] + (1 if item["status"] == "printed" else 0)
+                            db.execute("UPDATE qr_print_requests SET status='printed', printed_by=?, printed_at=?, reprint_count=?, updated_at=? WHERE id=?", (user["username"], now, reprints, now, request_id))
+                        elif action == "reject" and item["status"] == "pending":
+                            db.execute("UPDATE qr_print_requests SET status='rejected', approved_by=?, updated_at=? WHERE id=?", (user["username"], now, request_id))
+                        else:
+                            raise ValueError("Action is not valid for the current request status")
+                        add_audit(db, user["username"], action, "qr_print_request", request_id, {"previous_status": item["status"]})
+                    self.send_json(200, {"id": request_id, "action": action})
+                elif path.startswith("/api/work-orders/"):
                     _, user = self.require_session("work_orders:write")
                     order_id = int(path.rsplit("/", 1)[1])
                     body = self.read_json()
