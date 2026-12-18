@@ -201,6 +201,32 @@ class CMMSTest(unittest.TestCase):
         )
         self.assertEqual(status, 404)
 
+    def test_administrator_can_assign_department_to_legacy_user_and_part(self):
+        with app.connect_db(self.db_path) as db:
+            db.execute(
+                "INSERT INTO users(username,password_hash,role,department,created_at) VALUES (?,?,?,?,?)",
+                ("legacy-tech", app.hash_password("legacy technician password"), "technician", "", app.utc_now()),
+            )
+            db.execute(
+                "INSERT INTO parts(sku,name,quantity_on_hand,department,created_at) VALUES (?,?,?,?,?)",
+                ("LEGACY-PART", "Legacy part", 2, "", app.utc_now()),
+            )
+            legacy_part_id = db.execute("SELECT id FROM parts WHERE sku='LEGACY-PART'").fetchone()["id"]
+        admin_cookie, admin_csrf = self.authenticate()
+        status, updated_user, _ = self.request(
+            "PATCH", "/api/users/legacy-tech", {"department": "Ward"}, admin_cookie, admin_csrf,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(updated_user["department"], "Ward")
+        status, updated_part, _ = self.request(
+            "PATCH", f"/api/parts/{legacy_part_id}", {"department": "Ward"}, admin_cookie, admin_csrf,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(updated_part["department"], "Ward")
+        legacy_cookie, _ = self.authenticate("legacy-tech", "legacy technician password")
+        status, assets, _ = self.request("GET", "/api/assets", cookie=legacy_cookie)
+        self.assertEqual(status, 200)
+
     def test_unassigned_non_admin_account_fails_closed(self):
         with app.connect_db(self.db_path) as db:
             db.execute(
