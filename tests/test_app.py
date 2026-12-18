@@ -443,6 +443,18 @@ class CMMSTest(unittest.TestCase):
         self.assertEqual(item["printed_by"], "admin")
         self.assertEqual(item["reprint_count"], 0)
 
+        connection = HTTPConnection(self.host, self.port)
+        connection.request(
+            "GET", "/api/qr-requests/" + str(request["id"]) + "/svg",
+            headers={"Cookie": cookie},
+        )
+        response = connection.getresponse()
+        svg = response.read().decode("utf-8")
+        self.assertEqual(response.status, 200)
+        self.assertIn("image/svg+xml", response.getheader("Content-Type", ""))
+        self.assertIn("<svg", svg)
+        connection.close()
+
     def test_qr_requests_and_printable_labels_are_department_scoped(self):
         admin_cookie, admin_csrf = self.authenticate()
         status, asset, _ = self.request(
@@ -527,11 +539,19 @@ class CMMSTest(unittest.TestCase):
             cookie=icu_cookie,
         )
         self.assertEqual(status, 200)
+
+        with app.connect_db(self.db_path) as db:
+            db.execute(
+                "INSERT INTO users(username,password_hash,role,department,created_at) VALUES (?,?,?,?,?)",
+                ("ward-biomed", app.hash_password("ward biomedical password"), "biomedical_engineer", "Ward", app.utc_now()),
+            )
+        ward_cookie, _ = self.authenticate("ward-biomed", "ward biomedical password")
         status, _, _ = self.request(
             "GET", "/api/ai/risk?asset_id=" + str(asset["id"]),
-            cookie=head_cookie,
+            cookie=ward_cookie,
         )
-        self.assertEqual(status, 403)
+        self.assertEqual(status, 404)
+
         status, _, _ = self.request(
             "GET", "/api/ai/risk?asset_id=not-a-number",
             cookie=icu_cookie,
