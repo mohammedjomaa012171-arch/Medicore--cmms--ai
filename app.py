@@ -93,6 +93,19 @@ CREATE TABLE IF NOT EXISTS audit_log (
     detail TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS user_sessions (
+    session_id_hash TEXT PRIMARY KEY,
+    username TEXT NOT NULL REFERENCES users(username),
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    revoked_at TEXT
+);
+CREATE INDEX IF NOT EXISTS user_sessions_user_active ON user_sessions(username, revoked_at, expires_at);
+CREATE TABLE IF NOT EXISTS login_attempts (
+    client_hash TEXT NOT NULL,
+    attempted_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS login_attempts_client_time ON login_attempts(client_hash, attempted_at);
 """
 
 
@@ -117,7 +130,53 @@ def connect_db(path: str) -> sqlite3.Connection:
 
 def initialize_database(path: str) -> None:
     with connect_db(path) as db:
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version > 2:
+            raise RuntimeError(f"Database schema version {version} is newer than this application supports")
         db.executescript(SCHEMA)
+        if version < 2:
+            db.execute("PRAGMA user_version = 2")
+
+
+class RateLimitExceeded(Exception):
+    def __init__(self, retry_after: int):
+        self.retry_after = max(1, retry_after)
+        super().__init__("Too many sign-in attempts. Try again later.")
+
+
+class AuthenticationRequired(PermissionError):
+    pass
+
+
+class LoginRateLimiter:
+    def __init__(self, db_path: str, secret_key: bytes, max_attempts: int = 5, window_seconds: int = 900):
+        self.db_path = db_path
+        self.secret_key = secret_key
+        self.max_attempts = max_attempts
+        self.window_seconds = window_seconds
+
+    def record_attempt(self, client: str) -> None:
+        client_hash = hmac.new(self.secret_key, client.encode(), hashlib.sha256).hexdigest()
+        now = datetime.now(timezone.utc)
+        now_text = now.isoformat(timespec="seconds")
+        cutoff = (now - timedelta(seconds=self.window_seconds)).isoformat(timespec="seconds")
+        with connect_db(self.db_path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DELETE FROM login_attempts WHERE attempted_at < ?", (cutoff,))
+            row = db.execute(
+                "SELECT COUNT(*) AS count, MIN(attempted_at) AS oldest FROM login_attempts WHERE client_hash=?",
+                (client_hash,),
+            ).fetchone()
+            if row["count"] >= self.max_attempts:
+                oldest = datetime.fromisoformat(row["oldest"])
+                retry_after = int(self.window_seconds - (now - oldest).total_seconds())
+                raise RateLimitExceeded(retry_after)
+            db.execute("INSERT INTO login_attempts(client_hash,attempted_at) VALUES (?,?)", (client_hash, now_text))
+
+    def reset(self, client: str) -> None:
+        client_hash = hmac.new(self.secret_key, client.encode(), hashlib.sha256).hexdigest()
+        with connect_db(self.db_path) as db:
+            db.execute("DELETE FROM login_attempts WHERE client_hash=?", (client_hash,))
 
 
 def hash_password(password: str) -> str:
@@ -144,7 +203,9 @@ def add_audit(db: sqlite3.Connection, actor: str | None, action: str, entity: st
     )
 
 
-def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, host: str = "127.0.0.1", port: int = 8000) -> ThreadingHTTPServer:
+def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, host: str = "127.0.0.1", port: int = 8000, login_rate_limiter: LoginRateLimiter | None = None) -> ThreadingHTTPServer:
+    rate_limiter = login_rate_limiter or LoginRateLimiter(db_path, secret_key)
+
     class Handler(BaseHTTPRequestHandler):
         server_version = "MediCoreCMMS/0.1"
         sys_version = ""
@@ -204,6 +265,8 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                 payload = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
                 if payload["expires"] < int(datetime.now(timezone.utc).timestamp()):
                     return None
+                if not isinstance(payload.get("sid"), str):
+                    return None
                 return payload
             except (ValueError, KeyError, TypeError, json.JSONDecodeError):
                 return None
@@ -219,19 +282,47 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
         def require_session(self, permission: str | None = None) -> tuple[dict, sqlite3.Row]:
             session = self.decode_session()
             if not session:
-                raise PermissionError("Authentication required")
+                raise AuthenticationRequired("Authentication required")
+            session_id_hash = hashlib.sha256(session["sid"].encode()).hexdigest()
             with connect_db(db_path) as db:
-                user = db.execute("SELECT username, role FROM users WHERE username = ?", (session["username"],)).fetchone()
+                user = db.execute(
+                    """SELECT u.username, u.role FROM users u
+                       JOIN user_sessions s ON s.username=u.username
+                       WHERE u.username=? AND s.session_id_hash=?
+                         AND s.revoked_at IS NULL AND s.expires_at>?""",
+                    (session["username"], session_id_hash, utc_now()),
+                ).fetchone()
             if not user:
-                raise PermissionError("Authentication required")
+                raise AuthenticationRequired("Authentication required")
             if permission:
                 granted = PERMISSIONS[user["role"]]
                 if "*" not in granted and permission not in granted:
+                    self.record_authorization_denial(user["username"], "permission_denied")
                     raise PermissionError("Insufficient role permissions")
             if self.command not in ("GET", "HEAD"):
                 if not hmac.compare_digest(self.headers.get("X-CSRF-Token", ""), session.get("csrf", "")):
+                    self.record_authorization_denial(user["username"], "csrf_rejected")
                     raise PermissionError("Invalid CSRF token")
             return session, user
+
+        def record_authorization_denial(self, username: str, reason: str) -> None:
+            with connect_db(db_path) as db:
+                add_audit(
+                    db, username, reason, "authorization",
+                    detail={"method": self.command, "path": urlparse(self.path).path},
+                )
+
+        def page_options(self, query: dict[str, list[str]]) -> tuple[int, int] | None:
+            if "limit" not in query and "offset" not in query:
+                return None
+            try:
+                limit = int(query.get("limit", ["100"])[0])
+                offset = int(query.get("offset", ["0"])[0])
+            except ValueError as error:
+                raise ValueError("limit and offset must be integers") from error
+            if not 1 <= limit <= 200 or offset < 0:
+                raise ValueError("limit must be 1..200 and offset must be non-negative")
+            return limit, offset
 
         def do_GET(self) -> None:
             path = urlparse(self.path).path
@@ -253,12 +344,22 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                 elif path == "/api/assets":
                     self.require_session("assets:read")
                     query = parse_qs(urlparse(self.path).query)
+                    page = self.page_options(query)
+                    where = " WHERE active=1" if query.get("active") == ["true"] else ""
+                    sql = "SELECT * FROM assets" + where + " ORDER BY asset_tag"
+                    params: list[int] = []
+                    if page:
+                        sql += " LIMIT ? OFFSET ?"
+                        params.extend(page)
                     with connect_db(db_path) as db:
-                        rows = db.execute("SELECT * FROM assets ORDER BY asset_tag").fetchall()
+                        rows = db.execute(sql, params).fetchall()
+                        total = db.execute("SELECT COUNT(*) FROM assets" + where).fetchone()[0] if page else None
                     assets = [dict(row) for row in rows]
-                    if query.get("active") == ["true"]:
-                        assets = [asset for asset in assets if asset["active"]]
-                    self.send_json(200, {"assets": assets})
+                    result = {"assets": assets}
+                    if page:
+                        limit, offset = page
+                        result.update({"total_count": total, "next_offset": offset + limit if offset + limit < total else None})
+                    self.send_json(200, result)
                 elif path == "/api/work-orders":
                     self.require_session("work_orders:read")
                     query = parse_qs(urlparse(self.path).query)
@@ -267,22 +368,55 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                     if query.get("asset_id"):
                         sql += " WHERE w.asset_id=?"
                         params.append(query["asset_id"][0])
-                    sql += " ORDER BY w.created_at DESC"
+                    sql += " ORDER BY w.created_at DESC, w.id DESC"
+                    page = self.page_options(query)
+                    if page:
+                        sql += " LIMIT ? OFFSET ?"
+                        params.extend(page)
                     with connect_db(db_path) as db:
                         rows = db.execute(sql, params).fetchall()
-                        parts = db.execute(
-                            "SELECT wp.work_order_id, p.sku, p.name, wp.quantity FROM work_order_parts wp JOIN parts p ON p.id=wp.part_id"
-                        ).fetchall()
+                        if page:
+                            count_sql = "SELECT COUNT(*) FROM work_orders w"
+                            if query.get("asset_id"):
+                                count_sql += " WHERE w.asset_id=?"
+                            total = db.execute(count_sql, params[:1] if query.get("asset_id") else []).fetchone()[0]
+                        else:
+                            total = None
+                        order_ids = [row["id"] for row in rows]
+                        if order_ids:
+                            placeholders = ",".join("?" for _ in order_ids)
+                            parts = db.execute(
+                                f"""SELECT wp.work_order_id, p.sku, p.name, wp.quantity
+                                    FROM work_order_parts wp JOIN parts p ON p.id=wp.part_id
+                                    WHERE wp.work_order_id IN ({placeholders})""",
+                                order_ids,
+                            ).fetchall()
+                        else:
+                            parts = []
                     by_order: dict[int, list[dict]] = {}
                     for part in parts:
                         by_order.setdefault(part["work_order_id"], []).append({"sku": part["sku"], "name": part["name"], "quantity": part["quantity"]})
                     orders = [dict(row) | {"parts_used": by_order.get(row["id"], [])} for row in rows]
-                    self.send_json(200, {"work_orders": orders})
+                    result = {"work_orders": orders}
+                    if page:
+                        limit, offset = page
+                        result.update({"total_count": total, "next_offset": offset + limit if offset + limit < total else None})
+                    self.send_json(200, result)
                 elif path == "/api/parts":
                     self.require_session("parts:read")
+                    query = parse_qs(urlparse(self.path).query)
+                    page = self.page_options(query)
+                    sql = "SELECT * FROM parts ORDER BY name, id"
+                    if page:
+                        sql += " LIMIT ? OFFSET ?"
                     with connect_db(db_path) as db:
-                        rows = db.execute("SELECT * FROM parts ORDER BY name").fetchall()
-                    self.send_json(200, {"parts": [dict(row) for row in rows]})
+                        rows = db.execute(sql, page or []).fetchall()
+                        total = db.execute("SELECT COUNT(*) FROM parts").fetchone()[0] if page else None
+                    result = {"parts": [dict(row) for row in rows]}
+                    if page:
+                        limit, offset = page
+                        result.update({"total_count": total, "next_offset": offset + limit if offset + limit < total else None})
+                    self.send_json(200, result)
                 elif path == "/api/reports":
                     self.require_session("reports:read")
                     with connect_db(db_path) as db:
@@ -306,6 +440,8 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                     })
                 elif path == "/api/recommendations":
                     self.require_session("recommendations:read")
+                    query = parse_qs(urlparse(self.path).query)
+                    page = self.page_options(query)
                     today = date.today()
                     with connect_db(db_path) as db:
                         assets = db.execute("SELECT * FROM assets WHERE active=1 ORDER BY asset_tag").fetchall()
@@ -323,11 +459,19 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                                 "recommendation": "Review the preventive-maintenance checklist and schedule a qualified technician.",
                                 "advisory_only": True,
                             })
-                    self.send_json(200, {"recommendations": items, "scope": "maintenance scheduling only; not a clinical decision"})
+                    result = {"recommendations": items, "scope": "maintenance scheduling only; not a clinical decision"}
+                    if page:
+                        limit, offset = page
+                        result.update({
+                            "recommendations": items[offset:offset + limit],
+                            "total_count": len(items),
+                            "next_offset": offset + limit if offset + limit < len(items) else None,
+                        })
+                    self.send_json(200, result)
                 elif path == "/api/audit":
-                    self.require_session()
                     _, user = self.require_session()
                     if user["role"] != "administrator":
+                        self.record_authorization_denial(user["username"], "permission_denied")
                         raise PermissionError("Insufficient role permissions")
                     with connect_db(db_path) as db:
                         rows = db.execute("SELECT id, actor, action, entity, entity_id, detail, created_at FROM audit_log ORDER BY id DESC LIMIT 200").fetchall()
@@ -335,6 +479,7 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                 elif path == "/api/users":
                     _, user = self.require_session()
                     if user["role"] != "administrator":
+                        self.record_authorization_denial(user["username"], "permission_denied")
                         raise PermissionError("Only administrators can list users")
                     with connect_db(db_path) as db:
                         rows = db.execute("SELECT username, role, created_at FROM users ORDER BY username").fetchall()
@@ -361,30 +506,50 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                     password = password_value
                     if not username or len(username) > 80 or len(password) > 256:
                         raise ValueError("Invalid username or password length")
+                    client_ip = self.client_address[0]
+                    rate_limiter.record_attempt(client_ip)
                     with connect_db(db_path) as db:
+                        now = datetime.now(timezone.utc)
+                        expires_at = (now + timedelta(seconds=SESSION_SECONDS)).isoformat(timespec="seconds")
+                        db.execute(
+                            "DELETE FROM user_sessions WHERE expires_at < ? OR revoked_at < ?",
+                            (now.isoformat(timespec="seconds"), (now - timedelta(days=30)).isoformat(timespec="seconds")),
+                        )
                         user = db.execute("SELECT username, role, password_hash FROM users WHERE username=?", (username,)).fetchone()
                         if not user or not verify_password(password, user["password_hash"]):
                             add_audit(db, username or None, "login_failed", "authentication")
                             self.send_json(401, {"error": "Invalid username or password"})
                             return
                         csrf = secrets.token_urlsafe(32)
+                        session_id = secrets.token_urlsafe(32)
                         session = self.encode_session({
                             "username": user["username"],
                             "csrf": csrf,
-                            "expires": int(datetime.now(timezone.utc).timestamp()) + SESSION_SECONDS,
+                            "expires": int(now.timestamp()) + SESSION_SECONDS,
+                            "sid": session_id,
                         })
+                        db.execute(
+                            "INSERT INTO user_sessions(session_id_hash,username,created_at,expires_at) VALUES (?,?,?,?)",
+                            (hashlib.sha256(session_id.encode()).hexdigest(), user["username"], now.isoformat(timespec="seconds"), expires_at),
+                        )
                         add_audit(db, user["username"], "login", "authentication")
+                    rate_limiter.reset(client_ip)
                     expires = self.set_cookie(SESSION_COOKIE, session, SESSION_SECONDS, True)
                     clear_preflight = self.set_cookie(CSRF_COOKIE, "", 0, True)
                     self.send_json(200, {"username": user["username"], "role": user["role"], "csrf_token": csrf}, [expires, clear_preflight])
                 elif path == "/api/logout":
-                    _, user = self.require_session()
+                    session, user = self.require_session()
                     with connect_db(db_path) as db:
+                        db.execute(
+                            "UPDATE user_sessions SET revoked_at=? WHERE session_id_hash=? AND revoked_at IS NULL",
+                            (utc_now(), hashlib.sha256(session["sid"].encode()).hexdigest()),
+                        )
                         add_audit(db, user["username"], "logout", "authentication")
                     self.send_json(200, {"ok": True}, [self.set_cookie(SESSION_COOKIE, "", 0, True)])
                 elif path == "/api/users":
                     _, user = self.require_session()
                     if user["role"] != "administrator":
+                        self.record_authorization_denial(user["username"], "permission_denied")
                         raise PermissionError("Only administrators can manage users")
                     body = self.read_json()
                     username = self.required_text(body, "username", 80)
@@ -576,7 +741,20 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
             self.wfile.write(body)
 
         def handle_error(self, error: Exception) -> None:
-            if isinstance(error, PermissionError):
+            if isinstance(error, RateLimitExceeded):
+                self.send_response(429)
+                self.send_header("Retry-After", str(error.retry_after))
+                self.send_header("Cache-Control", "no-store")
+                body = json.dumps({"error": str(error)}).encode()
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_security_headers()
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if isinstance(error, AuthenticationRequired):
+                status = 401
+            elif isinstance(error, PermissionError):
                 status = 403 if self.decode_session() else 401
             elif isinstance(error, LookupError):
                 status = 404

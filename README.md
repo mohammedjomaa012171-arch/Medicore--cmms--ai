@@ -30,6 +30,8 @@ SQLite is appropriate for a local single-site demonstration and keeps setup simp
 
 This is a foundation, not a production deployment. It intentionally has no external AI model or network dependency. PM recommendations are transparent due-date rules and always marked advisory.
 
+See [the MediCore AI architecture](docs/MEDICORE_AI_ARCHITECTURE.md) for a modular, maintenance-only recommendation-engine design, proposed additive database/API contracts, and safety requirements. See the [technical audit](docs/TECHNICAL_AUDIT.md) for reviewed risks and production release gates.
+
 ## Requirements
 
 - Python 3.10 or later (no third-party packages)
@@ -52,9 +54,23 @@ The default listener is loopback-only. For TLS-terminated deployments, set `CMMS
 
 ```sh
 python3 -m unittest discover -s tests -v
+python3 -m py_compile app.py tests/test_app.py tools/backup_db.py
+node --check static/app.js
 ```
 
 The tests cover password hashing, authentication and CSRF enforcement, role access, asset registration, inventory consumption and rollback, audit events, downtime reporting, and advisory-only PM recommendations. Tests use an isolated temporary database and an ephemeral HTTP port.
+
+Create and verify a consistent SQLite online backup (destination directory must already exist):
+
+```sh
+python3 tools/backup_db.py cmms.sqlite3 backups/cmms-$(date -u +%Y%m%dT%H%M%SZ).sqlite3
+```
+
+The application applies a SQLite-backed per-IP login attempt limit, revokes server-side sessions on logout, records authenticated authorization denials, and stores its schema version in SQLite `PRAGMA user_version`. List endpoints accept optional `limit` (1–200) and `offset` query parameters and include `total_count`/`next_offset`; requests without these parameters retain the existing unbounded response for compatibility. Production deployments still need edge rate limiting, protected off-host backups, and restore drills.
+
+## Development and CI
+
+The GitHub Actions workflow runs on pushes and pull requests targeting `main`. It validates the HTTP integration suite and Python compilation on Python 3.10, 3.12, and 3.14, then checks browser JavaScript syntax using Node.js 24. It uses read-only repository permissions and requires no third-party Python packages. Locally, run the three commands above before submitting changes.
 
 ## API outline
 
