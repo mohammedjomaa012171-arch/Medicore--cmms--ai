@@ -2,6 +2,7 @@ import os
 import stat
 import sqlite3
 import tempfile
+from contextlib import closing
 import unittest
 from pathlib import Path
 
@@ -68,7 +69,7 @@ class DatabaseBackupRestoreTest(unittest.TestCase):
         self.assertEqual(self.user_names(restored), ["backup-user"])
 
         unrelated = self.root / "unrelated.sqlite3"
-        with sqlite3.connect(unrelated) as connection:
+        with closing(sqlite3.connect(unrelated)) as connection:
             connection.execute("CREATE TABLE unrelated (value TEXT)")
         with self.assertRaises(ValueError):
             validate_database(unrelated)
