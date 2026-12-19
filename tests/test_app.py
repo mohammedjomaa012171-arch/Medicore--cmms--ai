@@ -99,6 +99,14 @@ class CMMSTest(unittest.TestCase):
         self.assertIn("Content-Security-Policy", response.headers)
         connection.close()
 
+    def test_system_administrator_workspace_is_admin_only_and_reads_operational_metrics(self):
+        source = (Path(__file__).parent.parent / "static" / "app.js").read_text(encoding="utf-8")
+        page = (Path(__file__).parent.parent / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('user.role !== "administrator"', source)
+        self.assertIn('request("/api/audit")', source)
+        self.assertIn("role_distribution", source)
+        self.assertIn('data-tab="founder"', page)
+
     def test_requires_authentication_and_protects_mutations_with_csrf(self):
         status, body, _ = self.request("GET", "/api/assets")
         self.assertEqual(status, 401)
