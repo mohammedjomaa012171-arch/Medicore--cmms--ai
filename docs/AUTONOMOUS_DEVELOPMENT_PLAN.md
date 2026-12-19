@@ -27,13 +27,13 @@ Before each implementation increment, record the existing functions and public i
 ## Ordered backlog
 
 ### P0 — Establish correctness and safety
-- [ ] Inspect all routes and build a route/role permission matrix.
-- [ ] Expand authorization tests to cover every route and each role, including negative cases.
-- [ ] Add validation tests for malformed JSON, missing fields, oversized values, invalid IDs, and database failures.
+- [x] Inspect all routes and build a route/role permission matrix (`docs/SECURITY_DEPARTMENT_AUTHORIZATION.md`).
+- [x] Expand authorization tests for all four staff roles, QR approval/print/SVG endpoints, risk analysis, user assignment, and unauthenticated negative cases.
+- [x] Add validation tests for malformed JSON, missing fields, oversized values, invalid IDs, and database failures.
 - [ ] Review session expiry, logout, cookie flags, secret handling, CSRF, and password policy; implement safe improvements with tests.
-- [ ] Add database backup/restore instructions and a tested backup/restore utility suitable for Windows.
+- [x] Add database backup/restore instructions and a tested backup/restore utility suitable for Windows (`scripts/backup_restore.py`, `tests/test_backup_restore.py`).
 - [x] Add an additive SQLite migration/versioning mechanism before session schema expansion.
-- [ ] Add bounded pagination for growing asset, work-order, inventory, and audit lists.
+- [x] Add bounded pagination for growing asset, work-order, inventory, user, and audit lists.
 
 ### P1 — Complete practical CMMS workflows
 - [ ] Asset lifecycle: edit, retire/decommission with history preserved, attachments/documents metadata, and search/filter.
@@ -84,6 +84,14 @@ Before each implementation increment, record the existing functions and public i
 - [x] Logout revokes the active server-side session; authenticated API requests verify that the session remains registered and unexpired.
 - [x] Added migration idempotency/data-preservation, logout revocation, and server-side expiry tests.
 - [ ] Remaining session review: cookie/security configuration, signing-key rotation, password policy, and concurrent-session policy.
+
+### API authorization matrix and regression coverage — 2026-12-19
+- [x] Enumerated the current API routes and their role/department gates in `docs/SECURITY_DEPARTMENT_AUTHORIZATION.md`.
+- [x] Added regression coverage for QR listing/creation, administrator-only QR approval, printable SVG access by all in-scope roles, maintenance-risk endpoint permissions, user department assignment, and unauthenticated GET/POST/PATCH requests.
+- [x] Windows GitHub Actions push matrix passed on Python 3.10, 3.11, and 3.12. Each run compiled `app.py` and `tests/test_app.py`, ran all 34 unittest cases successfully, and passed `node --check static/app.js`.
+- Files changed for this increment: `docs/SECURITY_DEPARTMENT_AUTHORIZATION.md`, `tests/test_app.py`, and this roadmap.
+- Pull request: [#30](https://github.com/mohammedjomaa012171-arch/Medicore--cmms--ai/pull/30). Push workflow: run `50516320950` (all three jobs successful). Pull-request workflow is tracked separately.
+- Remaining gates: independent security testing, hospital-specific legal/regulatory review, clean Windows install/upgrade/rollback, physical QR label/printer testing, and real-device browser camera verification.
 
 ## Run completion report template
 - Completed:
