@@ -32,7 +32,7 @@ Before each implementation increment, record the existing functions and public i
 - [ ] Add validation tests for malformed JSON, missing fields, oversized values, invalid IDs, and database failures.
 - [ ] Review session expiry, logout, cookie flags, secret handling, CSRF, and password policy; implement safe improvements with tests.
 - [ ] Add database backup/restore instructions and a tested backup/restore utility suitable for Windows.
-- [ ] Add migration/versioning strategy before any schema expansion.
+- [x] Add an additive SQLite migration/versioning mechanism before session schema expansion.
 - [ ] Add bounded pagination for growing asset, work-order, inventory, and audit lists.
 
 ### P1 — Complete practical CMMS workflows
@@ -78,6 +78,12 @@ Before each implementation increment, record the existing functions and public i
 - [x] This durable roadmap created.
 - [ ] No autonomous coding runtime has been activated by these instruction files alone.
 - [ ] No tests have been run as part of this bootstrap change.
+
+### Session lifecycle hardening
+- [x] Added versioned, additive SQLite migration support and a server-side session registry.
+- [x] Logout revokes the active server-side session; authenticated API requests verify that the session remains registered and unexpired.
+- [x] Added migration idempotency/data-preservation, logout revocation, and server-side expiry tests.
+- [ ] Remaining session review: cookie/security configuration, signing-key rotation, password policy, and concurrent-session policy.
 
 ## Run completion report template
 - Completed:
