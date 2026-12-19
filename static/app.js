@@ -24,7 +24,8 @@ const text = {
     add_part_row: "Add another part", remove_part: "Remove",
     invalid_part_quantity: "Choose a positive whole-number quantity for each selected part.",
     administrator: "Administrator", biomedical_engineer: "Biomedical engineer", technician: "Technician", department_head: "Department head",
-    last_maintenance: "Last maintenance"
+    last_maintenance: "Last maintenance",
+    founder: "Founder overview", portfolio: "System overview", active_assets: "Registered equipment", open_orders: "Open work orders", overdue_pm: "Overdue maintenance", staff_accounts: "Staff accounts", low_stock_items: "Low-stock items", recent_activity: "Recent activity", system_scope: "Operational visibility across this installation", quick_access: "Quick access", data_notice: "Live figures from this installation. No patient or clinical data is collected.", no_activity: "No recent activity.", system_boundary: "MediCore CMMS manages biomedical equipment maintenance only. It is not an HIS or clinical system.", activity_user: "User", activity_action: "Action", activity_target: "Record", activity_time: "Time", view_equipment: "View equipment", view_orders: "View work orders", view_reports: "View reports", view_staff: "Manage staff", status_ok: "Within recorded limits"
   },
   ar: {
     subtitle: "صيانة الأجهزة الطبية الحيوية", logout: "تسجيل الخروج", welcome: "نظام إدارة صيانة الأجهزة الطبية",
@@ -51,7 +52,8 @@ const text = {
     add_part_row: "إضافة قطعة أخرى", remove_part: "إزالة",
     invalid_part_quantity: "أدخل كمية صحيحة موجبة لكل قطعة محددة.",
     administrator: "مسؤول النظام", biomedical_engineer: "مهندس أجهزة طبية", technician: "فني", department_head: "رئيس القسم",
-    last_maintenance: "آخر صيانة"
+    last_maintenance: "آخر صيانة",
+    founder: "نظرة المؤسس", portfolio: "ملخص النظام", active_assets: "الأجهزة المسجلة", open_orders: "أوامر العمل المفتوحة", overdue_pm: "الصيانة المتأخرة", staff_accounts: "حسابات الموظفين", low_stock_items: "الأصناف منخفضة المخزون", recent_activity: "النشاط الأخير", system_scope: "متابعة تشغيل هذه النسخة من النظام", quick_access: "الوصول السريع", data_notice: "أرقام مباشرة من هذه النسخة. لا يتم جمع بيانات المرضى أو البيانات السريرية.", no_activity: "لا يوجد نشاط حديث.", system_boundary: "يدير MediCore CMMS صيانة الأجهزة الطبية فقط، وليس نظام معلومات مستشفى أو نظاماً سريرياً.", activity_user: "المستخدم", activity_action: "الإجراء", activity_target: "السجل", activity_time: "الوقت", view_equipment: "عرض الأجهزة", view_orders: "عرض أوامر العمل", view_reports: "عرض التقارير", view_staff: "إدارة الموظفين", status_ok: "ضمن الحدود المسجلة"
   }
 };
 
@@ -96,7 +98,21 @@ async function loadTab(tab = currentTab) {
   document.querySelectorAll(".tabs button").forEach((button) => button.classList.toggle("active", button.dataset.tab === tab));
   const view = $("#view");
   try {
-    if (tab === "assets") {
+    if (tab === "founder") {
+      const [assetResponse, orderResponse, partResponse, reportResponse, userResponse, auditResponse] = await Promise.all([
+        request("/api/assets"), request("/api/work-orders"), request("/api/parts"), request("/api/reports"), request("/api/users"), request("/api/audit")
+      ]);
+      const assets = assetResponse.assets || [], orders = orderResponse.work_orders || [], parts = partResponse.parts || [], users = userResponse.users || [], events = auditResponse.events || [];
+      const recommendations = await request("/api/recommendations").catch(() => ({ recommendations: [] }));
+      const overdue = (recommendations.recommendations || []).filter((item) => item.status === "overdue").length;
+      const openOrders = orders.filter((item) => ["open", "in_progress"].includes(item.status)).length;
+      const lowStock = parts.filter((item) => Number(item.quantity_on_hand) <= Number(item.minimum_quantity)).length;
+      const activeAssets = assets.filter((item) => item.active !== 0).length;
+      const metrics = [[t("active_assets"), activeAssets, "assets"], [t("open_orders"), openOrders, "work-orders"], [t("overdue_pm"), overdue, "assets"], [t("staff_accounts"), users.length, "users"], [t("low_stock_items"), lowStock, "parts"], [t("total_orders"), reportResponse.summary?.work_orders ?? orders.length, "reports"]];
+      const activityRows = events.slice(0, 8).map((event) => [event.actor || "—", event.action, event.entity, event.created_at]);
+      view.innerHTML = `<div class="founder-heading"><div><p class="eyebrow">MEDICORE · ${t("founder")}</p><h2>${t("portfolio")}</h2><p>${t("system_scope")}</p></div><span class="live-indicator">${t("status_ok")}</span></div><p class="founder-notice">${t("data_notice")}</p><div class="founder-metrics">${metrics.map(([label, value, target]) => `<button type="button" class="founder-metric" data-open-tab="${target}"><span>${escapeHtml(label)}</span><strong>${Number(value) || 0}</strong><small>${t("quick_access")} →</small></button>`).join("")}</div><div class="founder-columns"><section class="founder-section"><h3>${t("recent_activity")}</h3>${activityRows.length ? table([t("activity_user"), t("activity_action"), t("activity_target"), t("activity_time")], activityRows) : `<p>${t("no_activity")}</p>`}</section><section class="founder-section"><h3>${t("quick_access")}</h3><div class="founder-links"><button type="button" data-open-tab="assets">${t("view_equipment")}</button><button type="button" data-open-tab="work-orders">${t("view_orders")}</button><button type="button" data-open-tab="reports">${t("view_reports")}</button><button type="button" data-open-tab="users">${t("view_staff")}</button></div><p class="founder-boundary">${t("system_boundary")}</p></section></div>`;
+      view.querySelectorAll("[data-open-tab]").forEach((button) => button.addEventListener("click", () => loadTab(button.dataset.openTab)));
+    } else if (tab === "assets") {
       const [assetResponse, recommendationResponse] = await Promise.all([
         request("/api/assets"),
         user.role === "department_head" ? Promise.resolve({ recommendations: [] }) : request("/api/recommendations")
@@ -274,13 +290,13 @@ async function enterApp(session) {
       parts: ["administrator", "biomedical_engineer", "technician"],
       reports: ["administrator", "biomedical_engineer", "department_head"]
     };
-    if (button.dataset.tab === "users") {
+    if (button.dataset.tab === "users" || button.dataset.tab === "founder") {
       button.hidden = session.role !== "administrator";
     } else {
       button.hidden = Boolean(restrictedTo[button.dataset.tab] && !restrictedTo[button.dataset.tab].includes(session.role));
     }
   });
-  await loadTab("assets");
+  await loadTab(session.role === "administrator" ? "founder" : "assets");
 }
 
 $("#language").addEventListener("click", () => {
