@@ -950,7 +950,7 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
             elif isinstance(error, (ValueError, TypeError, json.JSONDecodeError)):
                 status = 400
             else:
-                print(f"Request failed: {error}", file=sys.stderr)
+                print(f"Request failed: {type(error).__name__}", file=sys.stderr)
                 self.send_json(500, {"error": "Internal server error"})
                 return
             self.send_json(status, {"error": str(error)})
