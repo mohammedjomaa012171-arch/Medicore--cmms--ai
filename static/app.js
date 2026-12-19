@@ -3,7 +3,7 @@ const text = {
     subtitle: "Biomedical equipment maintenance", logout: "Sign out", welcome: "Hospital Biomedical CMMS",
     login_hint: "Sign in with your hospital account.", username: "Username", password: "Password", sign_in: "Sign in",
     dashboard: "Maintenance dashboard", advisory_notice: "Maintenance suggestions are advisory only—not clinical decisions.",
-    assets: "Equipment", work_orders: "Work orders", inventory: "Spare parts", reports: "Reports",
+    assets: "Equipment", work_orders: "Work orders", inventory: "Spare parts", qr_labels: "QR labels & print station", reports: "Reports",
     footer: "Biomedical maintenance support only. Not a clinical record or decision-support system.",
     asset_tag: "Asset tag", equipment_name: "Equipment name", category: "Category", department: "Department",
     risk: "Risk level", pm_days: "PM interval (days)", add_equipment: "Register equipment", save: "Save",
@@ -24,14 +24,13 @@ const text = {
     add_part_row: "Add another part", remove_part: "Remove",
     invalid_part_quantity: "Choose a positive whole-number quantity for each selected part.",
     administrator: "Administrator", biomedical_engineer: "Biomedical engineer", technician: "Technician", department_head: "Department head",
-    last_maintenance: "Last maintenance",
-    founder: "System administrator", portfolio: "Administration overview", total_assets: "Registered equipment", active_assets: "Active equipment", open_orders: "Open work orders", overdue_pm: "Overdue maintenance", staff_accounts: "Staff accounts", low_stock_items: "Low-stock items", recent_activity: "Recent activity", role_distribution: "Accounts by role", account_count: "Accounts", system_scope: "Operational and administrative overview of this installation", quick_access: "Quick access", data_notice: "Live data from this installation. MediCore stores biomedical maintenance records only; do not enter patient or clinical data.", no_activity: "No recent activity.", system_boundary: "MediCore CMMS manages biomedical equipment maintenance only. It is not an HIS or clinical system.", activity_user: "User", activity_action: "Action", activity_target: "Record", activity_time: "Time", view_equipment: "View equipment", view_orders: "View work orders", view_reports: "View reports", view_staff: "Manage staff accounts", status_ok: "Live data loaded"
+    last_maintenance: "Last maintenance", founder: "System administrator", portfolio: "Administration overview", total_assets: "Registered equipment", active_assets: "Active equipment", open_orders: "Open work orders", overdue_pm: "Overdue maintenance", staff_accounts: "Staff accounts", low_stock_items: "Low-stock items", recent_activity: "Recent activity", role_distribution: "Accounts by role", account_count: "Accounts", system_scope: "Operational and administrative overview of this installation", quick_access: "Quick access", data_notice: "Live data from this installation. MediCore stores biomedical maintenance records only; do not enter patient or clinical data.", no_activity: "No recent activity.", system_boundary: "MediCore CMMS manages biomedical equipment maintenance only. It is not an HIS or clinical system.", activity_user: "User", activity_action: "Action", activity_target: "Record", activity_time: "Time", view_equipment: "View equipment", view_orders: "View work orders", view_reports: "View reports", view_staff: "Manage staff accounts", status_ok: "Live data loaded", risk_analysis: "Equipment risk indicators", assess_risk: "Assess maintenance risk", risk_score: "Indicator score", risk_band: "Risk band", risk_limited: "Limited data", risk_method: "Rule-based indicator—not a failure probability."
   },
   ar: {
     subtitle: "صيانة الأجهزة الطبية الحيوية", logout: "تسجيل الخروج", welcome: "نظام إدارة صيانة الأجهزة الطبية",
     login_hint: "سجّل الدخول باستخدام حساب المستشفى.", username: "اسم المستخدم", password: "كلمة المرور", sign_in: "تسجيل الدخول",
     dashboard: "لوحة الصيانة", advisory_notice: "توصيات الصيانة إرشادية فقط وليست قرارات سريرية.",
-    assets: "الأجهزة", work_orders: "أوامر العمل", inventory: "قطع الغيار", reports: "التقارير",
+    assets: "الأجهزة", work_orders: "أوامر العمل", inventory: "قطع الغيار", qr_labels: "ملصقات QR ومحطة الطباعة", reports: "التقارير",
     footer: "دعم صيانة الأجهزة الطبية فقط. ليس سجلاً طبياً أو نظاماً لاتخاذ القرارات السريرية.",
     asset_tag: "رقم الأصل", equipment_name: "اسم الجهاز", category: "الفئة", department: "القسم",
     risk: "مستوى الخطورة", pm_days: "فترة الصيانة الوقائية (أيام)", add_equipment: "تسجيل جهاز", save: "حفظ",
@@ -52,8 +51,7 @@ const text = {
     add_part_row: "إضافة قطعة أخرى", remove_part: "إزالة",
     invalid_part_quantity: "أدخل كمية صحيحة موجبة لكل قطعة محددة.",
     administrator: "مسؤول النظام", biomedical_engineer: "مهندس أجهزة طبية", technician: "فني", department_head: "رئيس القسم",
-    last_maintenance: "آخر صيانة",
-    founder: "مسؤول النظام", portfolio: "لوحة إدارة النظام", total_assets: "إجمالي الأجهزة المسجلة", active_assets: "الأجهزة النشطة", open_orders: "أوامر العمل المفتوحة", overdue_pm: "الصيانة المتأخرة", staff_accounts: "حسابات الموظفين", low_stock_items: "الأصناف منخفضة المخزون", recent_activity: "النشاط الأخير", role_distribution: "الحسابات حسب الصلاحية", account_count: "عدد الحسابات", system_scope: "متابعة تشغيل وإدارة هذه النسخة من النظام", quick_access: "الوصول السريع", data_notice: "بيانات مباشرة من هذه النسخة. يخزن MediCore سجلات صيانة الأجهزة الطبية فقط؛ لا تدخل بيانات المرضى أو البيانات السريرية.", no_activity: "لا يوجد نشاط حديث.", system_boundary: "يدير MediCore CMMS صيانة الأجهزة الطبية فقط، وليس نظام معلومات مستشفى أو نظاماً سريرياً.", activity_user: "المستخدم", activity_action: "الإجراء", activity_target: "السجل", activity_time: "الوقت", view_equipment: "عرض الأجهزة", view_orders: "عرض أوامر العمل", view_reports: "عرض التقارير", view_staff: "إدارة حسابات الموظفين", status_ok: "تم تحميل البيانات مباشرة"
+    last_maintenance: "آخر صيانة", founder: "مسؤول النظام", portfolio: "لوحة إدارة النظام", total_assets: "إجمالي الأجهزة المسجلة", active_assets: "الأجهزة النشطة", open_orders: "أوامر العمل المفتوحة", overdue_pm: "الصيانة المتأخرة", staff_accounts: "حسابات الموظفين", low_stock_items: "الأصناف منخفضة المخزون", recent_activity: "النشاط الأخير", role_distribution: "الحسابات حسب الصلاحية", account_count: "عدد الحسابات", system_scope: "متابعة تشغيل وإدارة هذه النسخة من النظام", quick_access: "الوصول السريع", data_notice: "بيانات مباشرة من هذه النسخة. يخزن MediCore سجلات صيانة الأجهزة الطبية فقط؛ لا تدخل بيانات المرضى أو البيانات السريرية.", no_activity: "لا يوجد نشاط حديث.", system_boundary: "يدير MediCore CMMS صيانة الأجهزة الطبية فقط، وليس نظام معلومات مستشفى أو نظاماً سريرياً.", activity_user: "المستخدم", activity_action: "الإجراء", activity_target: "السجل", activity_time: "الوقت", view_equipment: "عرض الأجهزة", view_orders: "عرض أوامر العمل", view_reports: "عرض التقارير", view_staff: "إدارة حسابات الموظفين", status_ok: "تم تحميل البيانات مباشرة", risk_analysis: "مؤشرات مخاطر الأجهزة", assess_risk: "تحليل مخاطر الصيانة", risk_score: "درجة المؤشر", risk_band: "مستوى الخطورة", risk_limited: "بيانات محدودة", risk_method: "مؤشر قائم على قواعد وليس احتمالاً للعطل."
   }
 };
 
@@ -122,19 +120,47 @@ async function loadTab(tab = currentTab) {
       ]);
       const { assets } = assetResponse;
       const { recommendations } = recommendationResponse;
+      const scannedTag = new URLSearchParams(window.location.search).get("asset_tag");
+      const scannedAsset = scannedTag ? assets.find((asset) => asset.asset_tag === scannedTag) : null;
+      const scanNotice = !scannedTag ? "" : scannedAsset
+        ? '<div class="scan-result"><strong>' + (locale === "ar" ? "تم العثور على الجهاز" : "Scanned equipment found") + '</strong><p>' +
+          escapeHtml(scannedAsset.asset_tag + " — " + scannedAsset.name) + '</p><span>' +
+          escapeHtml(scannedAsset.department + " · " + scannedAsset.location) + '</span></div>'
+        : '<div class="notice" role="status">' + (locale === "ar" ? "لم يتم العثور على الجهاز في بيانات القسم المسموح بها. تحقق من الملصق أو صلاحيات الحساب." : "Equipment was not found in the data available to this department. Check the label or account permissions.") + '</div>';
       const assetForm = canWrite("assets") ? `<form id="asset-form" class="grid">${field("asset_tag", t("asset_tag"))}${field("name", t("equipment_name"))}${field("category", t("category"))}${field("department", t("department"))}
         ${field("manufacturer", t("manufacturer"), "text", false)}${field("model", t("model"), "text", false)}${field("serial_number", t("serial"), "text", false)}${field("location", t("location"), "text", false)}
         ${field("last_maintenance_date", t("last_maintenance"), "date", false)}${selectField("risk_level", t("risk"), [["low", t("low")], ["medium", t("medium")], ["high", t("high")]])}${field("pm_interval_days", t("pm_days"), "number")}
         <button type="submit">${t("add_equipment")}</button></form>` : "";
       view.innerHTML = `<div class="section-heading"><h2>${t("assets")}</h2></div>
+        ${scanNotice}
         ${assetForm}
         <h3>${t("equipment")}</h3>${table([t("tag"), t("equipment"), t("category"), t("department"), t("location"), t("risk")], assets.map((a) => [a.asset_tag, a.name, a.category, a.department, a.location, a.risk_level]))}
-        ${user.role === "department_head" ? "" : `<h3>${t("next_pm")}</h3>${table([t("tag"), t("equipment"), t("due")], recommendations.map((r) => [r.asset_tag, r.name, `${r.due_date} (${r.status})`]))}`}`;
+        ${user.role === "department_head" ? "" : `<h3>${t("next_pm")}</h3>${table([t("tag"), t("equipment"), t("due")], recommendations.map((r) => [r.asset_tag, r.name, `${r.due_date} (${r.status})`]))}`}
+        ${user.role === "department_head" ? "" : `<h3>${t("risk_analysis")}</h3><div id="risk-assessments">${assets.filter((a) => a.active).map((a) => `<div class="risk-row"><span>${escapeHtml(a.asset_tag)} — ${escapeHtml(a.name)}</span><button type="button" class="secondary" data-risk-asset="${a.id}">${t("assess_risk")}</button><div id="risk-result-${a.id}" aria-live="polite"></div></div>`).join("")}</div>`}`;
+      $("#risk-assessments")?.addEventListener("click", async (event) => {
+        const button = event.target.closest("[data-risk-asset]");
+        if (!button) return;
+        const assetId = button.dataset.riskAsset;
+        const target = document.getElementById("risk-result-" + assetId);
+        button.disabled = true;
+        try {
+          const result = await request("/api/ai/risk?asset_id=" + encodeURIComponent(assetId));
+          const assessment = result.assessment;
+          target.innerHTML = "<p><strong>" + t("risk_band") + ": " + escapeHtml(assessment.risk_band) + " · " + t("risk_score") + ": " + assessment.indicator_score + "/100</strong></p>" +
+            "<p>" + t("risk_method") + " " + (assessment.data_sufficiency === "limited" ? t("risk_limited") : "") + "</p>" +
+            "<ul>" + assessment.factors.map((factor) => "<li>" + escapeHtml(factor.detail) + "</li>").join("") + "</ul>" +
+            "<small>" + assessment.limitations.map(escapeHtml).join(" ") + "</small>";
+        } catch (error) {
+          target.textContent = error.message;
+        } finally {
+          button.disabled = false;
+        }
+      });
       $("#asset-form")?.addEventListener("submit", async (event) => {
         event.preventDefault();
         const data = Object.fromEntries(new FormData(event.currentTarget));
         data.pm_interval_days = Number(data.pm_interval_days);
-        try { await request("/api/assets", { method: "POST", body: JSON.stringify(data) }); showMessage(t("save")); await loadTab("assets"); }
+        try { await request("/api/assets", { method: "POST", body: JSON.stringify(data) }); showMessage(t("save")); await loadTab(session.role === "administrator" ? "founder" : "assets"); }
         catch (error) { showMessage(error.message, true); }
       });
     } else if (tab === "work-orders") {
@@ -188,7 +214,7 @@ async function loadTab(tab = currentTab) {
     } else if (tab === "parts") {
       const { parts } = await request("/api/parts");
       const partForm = canWrite("parts") ? `<form id="part-form" class="grid">
-        ${field("sku", t("sku"))}${field("name", t("part_name"))}${field("quantity_on_hand", t("quantity"), "number")}${field("minimum_quantity", t("minimum"), "number")}
+        ${field("sku", t("sku"))}${field("name", t("part_name"))}${field("quantity_on_hand", t("quantity"), "number")}${field("minimum_quantity", t("minimum"), "number")}${field("department", t("department"))}
         <button type="submit">${t("add_part")}</button></form>` : "";
       view.innerHTML = `<h2>${t("inventory")}</h2>${partForm}${partsTable(parts)}`;
       $("#part-form")?.addEventListener("submit", async (event) => {
@@ -208,13 +234,31 @@ async function loadTab(tab = currentTab) {
           await loadTab("parts");
         } catch (error) { showMessage(error.message, true); }
       }));
+    } else if (tab === "qr") {
+      const results = await Promise.all([request("/api/assets"), request("/api/qr-requests")]);
+      const assets = results[0].assets;
+      const printRequests = results[1].requests;
+      const opts = assets.map((a) => [a.id, a.asset_tag + " — " + a.name + " (" + a.department + ")"]);
+      const form = opts.length && ["administrator", "biomedical_engineer", "technician"].includes(user.role)
+        ? '<form id="qr-request-form" class="grid">' + selectField("asset_id", locale === "ar" ? "الجهاز" : "Equipment", opts) + field("quantity", locale === "ar" ? "عدد الملصقات" : "Label quantity", "number") + selectField("priority", locale === "ar" ? "الأولوية" : "Priority", [["normal", locale === "ar" ? "عادي" : "Normal"], ["urgent", locale === "ar" ? "عاجل" : "Urgent"]]) + '<p class="hint">' + (locale === "ar" ? "سيُسجل اسم مقدم الطلب تلقائياً من حساب الدخول." : "Requester is recorded automatically from the signed-in account.") + '</p><button type="submit">' + (locale === "ar" ? "إرسال طلب الطباعة" : "Submit print request") + "</button></form>" : "";
+      view.innerHTML = '<div class="section-heading"><h2>' + t("qr_labels") + '</h2><span class="status approved">' + (locale === "ar" ? "محطة طباعة المستشفى" : "Hospital print station") + "</span></div>" +
+        '<div class="notice">' + (locale === "ar" ? "ملصق مستهدف: PET صناعي + لاصق أكريليك دائم + طباعة Resin Thermal Transfer. اختبر التوافق مع مطهرات المستشفى قبل الشراء." : "Target: industrial PET + permanent acrylic adhesive + resin thermal transfer. Validate disinfectant compatibility before procurement.") + "</div>" +
+        "<h3>" + (locale === "ar" ? "طلب ملصقات جديدة" : "Request new labels") + "</h3>" + form + "<h3>" + (locale === "ar" ? "قائمة محطة الطباعة" : "Print station queue") + "</h3>" + qrRequestsTable(printRequests);
+      $("#qr-request-form")?.addEventListener("submit", async (event) => {
+        event.preventDefault(); const data = Object.fromEntries(new FormData(event.currentTarget)); data.asset_id = Number(data.asset_id); data.quantity = Number(data.quantity);
+        try { await request("/api/qr-requests", { method: "POST", body: JSON.stringify(data) }); showMessage(locale === "ar" ? "تم إرسال الطلب." : "Print request submitted."); await loadTab("qr"); } catch (error) { showMessage(error.message, true); }
+      });
+      view.querySelectorAll("[data-qr-action]").forEach((button) => button.addEventListener("click", async () => {
+        try { await request("/api/qr-requests/" + button.dataset.id, { method: "PATCH", body: JSON.stringify({ action: button.dataset.qrAction }) }); await loadTab("qr"); } catch (error) { showMessage(error.message, true); }
+      }));
+      view.querySelectorAll("[data-qr-print]").forEach((button) => button.addEventListener("click", () => window.open("/api/qr-requests/" + button.dataset.qrPrint + "/svg", "_blank", "noopener")));
     } else if (tab === "users") {
       const [{ users }, { events }] = await Promise.all([request("/api/users"), request("/api/audit")]);
       view.innerHTML = `<h2>${t("users")}</h2><form id="user-form" class="grid">
         ${field("username", t("username"))}${field("password", t("password"), "password")}
-        ${selectField("role", t("role"), [["biomedical_engineer", t("biomedical_engineer")], ["technician", t("technician")], ["department_head", t("department_head")], ["administrator", t("administrator")]])}
+        ${selectField("role", t("role"), [["biomedical_engineer", t("biomedical_engineer")], ["technician", t("technician")], ["department_head", t("department_head")], ["administrator", t("administrator")]])}${field("department", t("department"))}
         <button type="submit">${t("create_user")}</button></form>
-        <h3>${t("users")}</h3>${table([t("username"), t("role")], users.map((person) => [person.username, t(person.role)]))}
+        <h3>${t("users")}</h3>${table([t("username"), t("role"), t("department")], users.map((person) => [person.username, t(person.role), person.department || "—"]))}
         <h3>${t("audit_log")}</h3>${table(["#", t("username"), t("action"), t("entity"), t("id"), t("utc")], events.map((event) => [event.id, event.actor || "—", event.action, event.entity, event.entity_id || "—", event.created_at]))}`;
       $("#user-form").addEventListener("submit", async (event) => {
         event.preventDefault();
@@ -252,6 +296,19 @@ function partsUsageRow(parts) {
     <button class="secondary remove-part" type="button">${t("remove_part")}</button></div>`;
 }
 
+function qrRequestsTable(requests) {
+  if (!requests.length) return "<p>" + t("empty") + "</p>";
+  const labels = { pending: locale === "ar" ? "بانتظار الموافقة" : "Pending", approved: locale === "ar" ? "معتمد" : "Approved", printing: locale === "ar" ? "جارٍ الطباعة" : "Printing", printed: locale === "ar" ? "تمت الطباعة" : "Printed", rejected: locale === "ar" ? "مرفوض" : "Rejected" };
+  const rows = requests.map((item) => {
+    let actions = "";
+    if (user.role === "administrator" && item.status === "pending") actions += '<button data-qr-action="approve" data-id="' + item.id + '">' + (locale === "ar" ? "اعتماد" : "Approve") + '</button> <button class="secondary" data-qr-action="reject" data-id="' + item.id + '">' + (locale === "ar" ? "رفض" : "Reject") + "</button>";
+    if (["approved", "printing", "printed"].includes(item.status)) actions += '<button class="secondary" data-qr-print="' + item.id + '">' + (locale === "ar" ? "فتح QR للطباعة" : "Open QR for printing") + "</button>";
+    if (user.role === "administrator" && item.status === "approved") actions += ' <button data-qr-action="start" data-id="' + item.id + '">' + (locale === "ar" ? "بدء الطباعة" : "Start printing") + "</button>";
+    if (user.role === "administrator" && ["approved", "printing", "printed"].includes(item.status)) actions += ' <button data-qr-action="printed" data-id="' + item.id + '">' + (locale === "ar" ? "تأكيد الطباعة" : "Confirm printed") + "</button>";
+    return "<tr><td>#" + item.id + "</td><td>" + escapeHtml(item.requester) + "</td><td>" + escapeHtml(item.department || "—") + "</td><td>" + escapeHtml(item.created_at || "—") + "</td><td>" + escapeHtml(item.asset_tag + " — " + item.asset_name) + "</td><td>" + item.quantity + "</td><td>" + escapeHtml(labels[item.status] || item.status) + "</td><td>" + item.reprint_count + "</td><td>" + (actions || "—") + "</td></tr>";
+  }).join("");
+  return '<div class="table-wrap"><table><thead><tr><th>#</th><th>' + (locale === "ar" ? "مقدم الطلب" : "Requested by") + "</th><th>" + t("department") + "</th><th>" + (locale === "ar" ? "وقت الطلب (UTC)" : "Requested at (UTC)") + "</th><th>" + t("equipment") + "</th><th>" + (locale === "ar" ? "العدد" : "Qty") + "</th><th>" + t("status") + "</th><th>" + (locale === "ar" ? "إعادات الطباعة" : "Reprints") + '</th><th>' + (locale === "ar" ? "الإجراءات" : "Actions") + "</th></tr></thead><tbody>" + rows + "</tbody></table></div>";
+}
 function workOrdersTable(orders) {
   if (!orders.length) return `<p>${t("empty")}</p>`;
   const rows = orders.map((order) => {
@@ -291,7 +348,8 @@ async function enterApp(session) {
   document.querySelectorAll(".tabs button").forEach((button) => {
     const restrictedTo = {
       parts: ["administrator", "biomedical_engineer", "technician"],
-      reports: ["administrator", "biomedical_engineer", "department_head"]
+      reports: ["administrator", "biomedical_engineer", "department_head"],
+      qr: ["administrator", "biomedical_engineer", "technician", "department_head"]
     };
     if (button.dataset.tab === "users" || button.dataset.tab === "founder") {
       button.hidden = session.role !== "administrator";
@@ -299,7 +357,7 @@ async function enterApp(session) {
       button.hidden = Boolean(restrictedTo[button.dataset.tab] && !restrictedTo[button.dataset.tab].includes(session.role));
     }
   });
-  await loadTab(session.role === "administrator" ? "founder" : "assets");
+  await loadTab("assets");
 }
 
 $("#language").addEventListener("click", () => {
