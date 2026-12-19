@@ -324,6 +324,7 @@ async function loadTab(tab = currentTab) {
         ${user.role === "department_head" ? "" : `<h3>${t("risk_analysis")}</h3><div id="risk-assessments">${assets.filter((a) => a.active).map((a) => `<div class="risk-row"><span>${escapeHtml(a.asset_tag)} — ${escapeHtml(a.name)}</span><button type="button" class="secondary" data-risk-asset="${a.id}">${t("assess_risk")}</button><div id="risk-result-${a.id}" aria-live="polite"></div></div>`).join("")}</div>`}`;
       $("#asset-lookup-form")?.addEventListener("submit", async (event) => {
         event.preventDefault();
+        stopAssetScanner();
         const code = new FormData(event.currentTarget).get("asset_code");
         await lookupAssetCode(code);
       });
