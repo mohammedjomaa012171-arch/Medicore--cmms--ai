@@ -1,7 +1,10 @@
+from contextlib import redirect_stderr
+from io import StringIO
 import json
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 from datetime import date
 from http.client import HTTPConnection
 from pathlib import Path
@@ -23,6 +26,14 @@ class CMMSTest(unittest.TestCase):
             db.execute(
                 "INSERT INTO users(username,password_hash,role,department,created_at) VALUES (?,?,?,?,?)",
                 ("head", app.hash_password("department head password"), "department_head", "Ward", app.utc_now()),
+            )
+            db.execute(
+                "INSERT INTO users(username,password_hash,role,department,created_at) VALUES (?,?,?,?,?)",
+                ("engineer", app.hash_password("biomedical engineer password"), "biomedical_engineer", "Ward", app.utc_now()),
+            )
+            db.execute(
+                "INSERT INTO users(username,password_hash,role,department,created_at) VALUES (?,?,?,?,?)",
+                ("technician", app.hash_password("technician account password"), "technician", "Ward", app.utc_now()),
             )
         cls.server = app.create_server(cls.db_path, b"test-signing-key-with-at-least-32-bytes", port=0)
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
@@ -52,6 +63,20 @@ class CMMSTest(unittest.TestCase):
         cookies = response.headers.get_all("Set-Cookie") or []
         connection.close()
         return response.status, result, cookies
+
+    def raw_request(self, method, path, body, cookie="", csrf="", content_type="application/json"):
+        connection = HTTPConnection(self.host, self.port)
+        headers = {"Content-Type": content_type}
+        if cookie:
+            headers["Cookie"] = cookie
+        if csrf:
+            headers["X-CSRF-Token"] = csrf
+        connection.request(method, path, body=body, headers=headers)
+        response = connection.getresponse()
+        data = response.read()
+        result = json.loads(data) if response.getheader("Content-Type", "").startswith("application/json") and data else None
+        connection.close()
+        return response.status, result
 
     def authenticate(self, username="admin", password="correct horse battery staple"):
         status, challenge, cookies = self.request("GET", "/api/csrf")
@@ -730,12 +755,12 @@ class CMMSTest(unittest.TestCase):
         ]
         _, part_a, _ = self.request(
             "POST", "/api/parts",
-            {"sku": "PAGE-PART-A", "name": "Page part A", "quantity_on_hand": 2},
+            {"sku": "PAGE-PART-A", "name": "Page part A", "quantity_on_hand": 2, "department": "Ward"},
             cookie, csrf,
         )
         _, part_b, _ = self.request(
             "POST", "/api/parts",
-            {"sku": "PAGE-PART-B", "name": "Page part B", "quantity_on_hand": 2},
+            {"sku": "PAGE-PART-B", "name": "Page part B", "quantity_on_hand": 2, "department": "Ward"},
             cookie, csrf,
         )
         for asset_id in asset_ids:
