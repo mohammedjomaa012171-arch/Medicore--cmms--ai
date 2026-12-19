@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import io
 import json
 import os
 import secrets
@@ -15,7 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 
 ROOT = Path(__file__).resolve().parent
@@ -38,6 +39,7 @@ CREATE TABLE IF NOT EXISTS users (
     username TEXT PRIMARY KEY,
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('administrator','biomedical_engineer','technician','department_head')),
+    department TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS assets (
@@ -76,6 +78,7 @@ CREATE TABLE IF NOT EXISTS parts (
     quantity_on_hand INTEGER NOT NULL CHECK (quantity_on_hand >= 0),
     minimum_quantity INTEGER NOT NULL DEFAULT 0 CHECK (minimum_quantity >= 0),
     unit TEXT NOT NULL DEFAULT 'piece',
+    department TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS work_order_parts (
@@ -83,6 +86,24 @@ CREATE TABLE IF NOT EXISTS work_order_parts (
     part_id INTEGER NOT NULL REFERENCES parts(id),
     quantity INTEGER NOT NULL CHECK (quantity > 0),
     PRIMARY KEY (work_order_id, part_id)
+);
+CREATE TABLE IF NOT EXISTS qr_print_requests (
+    id INTEGER PRIMARY KEY,
+    asset_id INTEGER NOT NULL REFERENCES assets(id),
+    requester TEXT NOT NULL REFERENCES users(username),
+    department TEXT NOT NULL,
+    quantity INTEGER NOT NULL CHECK (quantity BETWEEN 1 AND 100),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','printing','printed','rejected')),
+    priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('normal','urgent')),
+    print_station TEXT NOT NULL DEFAULT 'Hospital Biomedical Print Station',
+    label_material TEXT NOT NULL DEFAULT 'PET polyester, permanent acrylic adhesive',
+    cleaning_compatibility TEXT NOT NULL DEFAULT 'Validate against hospital disinfectants before deployment',
+    approved_by TEXT REFERENCES users(username),
+    printed_by TEXT REFERENCES users(username),
+    printed_at TEXT,
+    reprint_count INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS audit_log (
     id INTEGER PRIMARY KEY,
@@ -118,6 +139,12 @@ def connect_db(path: str) -> sqlite3.Connection:
 def initialize_database(path: str) -> None:
     with connect_db(path) as db:
         db.executescript(SCHEMA)
+        user_columns = {row["name"] for row in db.execute("PRAGMA table_info(users)")}
+        if "department" not in user_columns:
+            db.execute("ALTER TABLE users ADD COLUMN department TEXT NOT NULL DEFAULT ''")
+        part_columns = {row["name"] for row in db.execute("PRAGMA table_info(parts)")}
+        if "department" not in part_columns:
+            db.execute("ALTER TABLE parts ADD COLUMN department TEXT NOT NULL DEFAULT ''")
 
 
 def hash_password(password: str) -> str:
@@ -142,6 +169,69 @@ def add_audit(db: sqlite3.Connection, actor: str | None, action: str, entity: st
         "INSERT INTO audit_log(actor, action, entity, entity_id, detail, created_at) VALUES (?,?,?,?,?,?)",
         (actor, action, entity, str(entity_id) if entity_id is not None else None, json.dumps(detail or {}, separators=(",", ":")), utc_now()),
     )
+
+
+def assess_equipment_risk(db: sqlite3.Connection, asset: sqlite3.Row, today: date | None = None) -> dict:
+    """Return an explainable maintenance-risk indicator, never a failure probability."""
+    today = today or date.today()
+    score = {"low": 10, "medium": 20, "high": 30}[asset["risk_level"]]
+    factors = [{"code": "asset_criticality", "weight": score,
+                "detail": f"Configured equipment risk level: {asset['risk_level']}"}]
+    missing = []
+    last_maintenance = None
+    if asset["last_maintenance_date"]:
+        try:
+            last_maintenance = date.fromisoformat(asset["last_maintenance_date"])
+        except ValueError:
+            missing.append("last_maintenance_date_invalid")
+    else:
+        missing.append("last_maintenance_date")
+    if last_maintenance:
+        due_date = last_maintenance + timedelta(days=asset["pm_interval_days"])
+        overdue_days = max(0, (today - due_date).days)
+        if overdue_days:
+            points = min(30, max(5, overdue_days // 10))
+            score += points
+            factors.append({"code": "pm_overdue", "weight": points,
+                            "detail": f"Preventive maintenance is {overdue_days} day(s) overdue."})
+    window_start = (today - timedelta(days=365)).isoformat()
+    history = db.execute(
+        """SELECT SUM(CASE WHEN kind='corrective' THEN 1 ELSE 0 END) AS corrective_count,
+                  COALESCE(SUM(downtime_minutes), 0) AS downtime_minutes, COUNT(*) AS order_count
+           FROM work_orders WHERE asset_id=? AND date(created_at) >= ? AND status != 'cancelled'""",
+        (asset["id"], window_start),
+    ).fetchone()
+    corrective_count = int(history["corrective_count"] or 0)
+    downtime_minutes = int(history["downtime_minutes"] or 0)
+    if history["order_count"] == 0:
+        missing.append("maintenance_history")
+    if corrective_count:
+        points = min(25, corrective_count * 8)
+        score += points
+        factors.append({"code": "corrective_history", "weight": points,
+                        "detail": f"{corrective_count} corrective work order(s) recorded in the last 365 days."})
+    if downtime_minutes:
+        points = min(15, downtime_minutes // 60)
+        if points:
+            score += points
+            factors.append({"code": "recorded_downtime", "weight": points,
+                            "detail": f"{downtime_minutes} minute(s) of recorded downtime in the last 365 days."})
+    score = min(100, score)
+    return {
+        "asset_id": asset["id"], "asset_tag": asset["asset_tag"], "name": asset["name"],
+        "indicator_score": score, "risk_band": "high" if score >= 65 else "medium" if score >= 35 else "low",
+        "method_type": "transparent_rule_based_heuristic",
+        "data_sufficiency": "limited" if missing else "maintenance_history_available",
+        "missing_data": missing, "factors": factors, "window_days": 365,
+        "is_failure_probability": False, "advisory_only": True,
+        "limitations": [
+            "This score is a prioritization indicator, not a probability of failure.",
+            "It is based only on recorded CMMS fields and may be incomplete.",
+            "A qualified biomedical engineer must verify equipment condition and decide the action.",
+        ],
+    }
+
+
 
 
 def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, host: str = "127.0.0.1", port: int = 8000) -> ThreadingHTTPServer:
@@ -221,13 +311,15 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
             if not session:
                 raise PermissionError("Authentication required")
             with connect_db(db_path) as db:
-                user = db.execute("SELECT username, role FROM users WHERE username = ?", (session["username"],)).fetchone()
+                user = db.execute("SELECT username, role, department FROM users WHERE username = ?", (session["username"],)).fetchone()
             if not user:
                 raise PermissionError("Authentication required")
             if permission:
                 granted = PERMISSIONS[user["role"]]
                 if "*" not in granted and permission not in granted:
                     raise PermissionError("Insufficient role permissions")
+            if user["role"] != "administrator" and not user["department"].strip():
+                raise PermissionError("Account is not assigned to a department")
             if self.command not in ("GET", "HEAD"):
                 if not hmac.compare_digest(self.headers.get("X-CSRF-Token", ""), session.get("csrf", "")):
                     raise PermissionError("Invalid CSRF token")
@@ -249,55 +341,88 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
             try:
                 if path == "/api/session":
                     session, user = self.require_session()
-                    self.send_json(200, {"username": user["username"], "role": user["role"], "csrf_token": session["csrf"]})
+                    self.send_json(200, {"username": user["username"], "role": user["role"], "department": user["department"], "csrf_token": session["csrf"]})
                 elif path == "/api/assets":
-                    self.require_session("assets:read")
+                    _, user = self.require_session("assets:read")
                     query = parse_qs(urlparse(self.path).query)
                     with connect_db(db_path) as db:
-                        rows = db.execute("SELECT * FROM assets ORDER BY asset_tag").fetchall()
+                        if user["role"] == "administrator":
+                            rows = db.execute("SELECT * FROM assets ORDER BY asset_tag").fetchall()
+                        else:
+                            rows = db.execute("SELECT * FROM assets WHERE department=? ORDER BY asset_tag", (user["department"],)).fetchall()
                     assets = [dict(row) for row in rows]
                     if query.get("active") == ["true"]:
                         assets = [asset for asset in assets if asset["active"]]
                     self.send_json(200, {"assets": assets})
                 elif path == "/api/work-orders":
-                    self.require_session("work_orders:read")
+                    _, user = self.require_session("work_orders:read")
                     query = parse_qs(urlparse(self.path).query)
                     sql = "SELECT w.*, a.asset_tag, a.name AS asset_name FROM work_orders w JOIN assets a ON a.id=w.asset_id"
+                    filters: list[str] = []
                     params: list[object] = []
+                    if user["role"] != "administrator":
+                        filters.append("a.department=?")
+                        params.append(user["department"])
                     if query.get("asset_id"):
-                        sql += " WHERE w.asset_id=?"
+                        filters.append("w.asset_id=?")
                         params.append(query["asset_id"][0])
+                    if filters:
+                        sql += " WHERE " + " AND ".join(filters)
                     sql += " ORDER BY w.created_at DESC"
                     with connect_db(db_path) as db:
                         rows = db.execute(sql, params).fetchall()
-                        parts = db.execute(
-                            "SELECT wp.work_order_id, p.sku, p.name, wp.quantity FROM work_order_parts wp JOIN parts p ON p.id=wp.part_id"
-                        ).fetchall()
+                        if user["role"] == "administrator":
+                            parts = db.execute(
+                                """SELECT wp.work_order_id, p.sku, p.name, wp.quantity
+                                   FROM work_order_parts wp
+                                   JOIN parts p ON p.id=wp.part_id
+                                   JOIN work_orders w ON w.id=wp.work_order_id
+                                   JOIN assets a ON a.id=w.asset_id
+                                   WHERE p.department=a.department"""
+                            ).fetchall()
+                        else:
+                            parts = db.execute(
+                                """SELECT wp.work_order_id, p.sku, p.name, wp.quantity
+                                   FROM work_order_parts wp
+                                   JOIN parts p ON p.id=wp.part_id
+                                   JOIN work_orders w ON w.id=wp.work_order_id
+                                   JOIN assets a ON a.id=w.asset_id
+                                   WHERE a.department=? AND p.department=a.department""",
+                                (user["department"],),
+                            ).fetchall()
                     by_order: dict[int, list[dict]] = {}
                     for part in parts:
                         by_order.setdefault(part["work_order_id"], []).append({"sku": part["sku"], "name": part["name"], "quantity": part["quantity"]})
                     orders = [dict(row) | {"parts_used": by_order.get(row["id"], [])} for row in rows]
                     self.send_json(200, {"work_orders": orders})
                 elif path == "/api/parts":
-                    self.require_session("parts:read")
+                    _, user = self.require_session("parts:read")
                     with connect_db(db_path) as db:
-                        rows = db.execute("SELECT * FROM parts ORDER BY name").fetchall()
+                        if user["role"] == "administrator":
+                            rows = db.execute("SELECT * FROM parts ORDER BY name").fetchall()
+                        else:
+                            rows = db.execute("SELECT * FROM parts WHERE department=? ORDER BY name", (user["department"],)).fetchall()
                     self.send_json(200, {"parts": [dict(row) for row in rows]})
                 elif path == "/api/reports":
-                    self.require_session("reports:read")
+                    _, user = self.require_session("reports:read")
                     with connect_db(db_path) as db:
+                        where = "" if user["role"] == "administrator" else " WHERE a.department=?"
+                        params = () if user["role"] == "administrator" else (user["department"],)
                         summary = db.execute(
                             """SELECT COUNT(*) AS work_orders,
-                               COALESCE(SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END),0) AS completed,
-                               COALESCE(SUM(downtime_minutes),0) AS downtime_minutes
-                               FROM work_orders"""
+                               COALESCE(SUM(CASE WHEN w.status='completed' THEN 1 ELSE 0 END),0) AS completed,
+                               COALESCE(SUM(w.downtime_minutes),0) AS downtime_minutes
+                               FROM work_orders w JOIN assets a ON a.id=w.asset_id""" + where, params
                         ).fetchone()
-                        by_kind = db.execute("SELECT kind, COUNT(*) AS count FROM work_orders GROUP BY kind").fetchall()
+                        by_kind = db.execute(
+                            "SELECT w.kind, COUNT(*) AS count FROM work_orders w JOIN assets a ON a.id=w.asset_id" + where + " GROUP BY w.kind", params
+                        ).fetchall()
                         by_asset = db.execute(
                             """SELECT a.asset_tag, a.name, COUNT(w.id) AS work_orders,
                                COALESCE(SUM(w.downtime_minutes),0) AS downtime_minutes
-                               FROM assets a LEFT JOIN work_orders w ON w.asset_id=a.id
-                               GROUP BY a.id ORDER BY downtime_minutes DESC, a.asset_tag"""
+                               FROM assets a LEFT JOIN work_orders w ON w.asset_id=a.id""" +
+                               ("" if user["role"] == "administrator" else " WHERE a.department=?") +
+                               " GROUP BY a.id ORDER BY downtime_minutes DESC, a.asset_tag", params
                         ).fetchall()
                     self.send_json(200, {
                         "summary": dict(summary),
@@ -305,10 +430,13 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                         "by_asset": [dict(row) for row in by_asset],
                     })
                 elif path == "/api/recommendations":
-                    self.require_session("recommendations:read")
+                    _, user = self.require_session("recommendations:read")
                     today = date.today()
                     with connect_db(db_path) as db:
-                        assets = db.execute("SELECT * FROM assets WHERE active=1 ORDER BY asset_tag").fetchall()
+                        if user["role"] == "administrator":
+                            assets = db.execute("SELECT * FROM assets WHERE active=1 ORDER BY asset_tag").fetchall()
+                        else:
+                            assets = db.execute("SELECT * FROM assets WHERE active=1 AND department=? ORDER BY asset_tag", (user["department"],)).fetchall()
                     items = []
                     for asset in assets:
                         last = date.fromisoformat(asset["last_maintenance_date"]) if asset["last_maintenance_date"] else None
@@ -324,6 +452,91 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                                 "advisory_only": True,
                             })
                     self.send_json(200, {"recommendations": items, "scope": "maintenance scheduling only; not a clinical decision"})
+                elif path == "/api/qr-requests":
+                    _, user = self.require_session("assets:read")
+                    with connect_db(db_path) as db:
+                        if user["role"] == "administrator":
+                            rows = db.execute(
+                                """SELECT q.*, a.asset_tag, a.name AS asset_name
+                                   FROM qr_print_requests q JOIN assets a ON a.id=q.asset_id
+                                   ORDER BY CASE q.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 WHEN 'printing' THEN 2 ELSE 3 END, q.created_at DESC
+                                   LIMIT 200"""
+                            ).fetchall()
+                        else:
+                            rows = db.execute(
+                                """SELECT q.*, a.asset_tag, a.name AS asset_name
+                                   FROM qr_print_requests q JOIN assets a ON a.id=q.asset_id
+                                   WHERE q.department=? AND a.department=?
+                                   ORDER BY CASE q.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 WHEN 'printing' THEN 2 ELSE 3 END, q.created_at DESC
+                                   LIMIT 200""",
+                                (user["department"], user["department"]),
+                            ).fetchall()
+                    self.send_json(200, {"requests": [dict(row) for row in rows], "print_station": "Hospital Biomedical Print Station"})
+                elif path.startswith("/api/qr-requests/") and path.endswith("/svg"):
+                    _, user = self.require_session("assets:read")
+                    request_id = int(path.split("/")[-2])
+                    with connect_db(db_path) as db:
+                        if user["role"] == "administrator":
+                            row = db.execute(
+                                """SELECT q.id, a.asset_tag, a.name FROM qr_print_requests q
+                                   JOIN assets a ON a.id=q.asset_id
+                                   WHERE q.id=? AND q.status IN ('approved','printing','printed')""",
+                                (request_id,),
+                            ).fetchone()
+                        else:
+                            row = db.execute(
+                                """SELECT q.id, a.asset_tag, a.name FROM qr_print_requests q
+                                   JOIN assets a ON a.id=q.asset_id
+                                   WHERE q.id=? AND q.department=? AND a.department=?
+                                     AND q.status IN ('approved','printing','printed')""",
+                                (request_id, user["department"], user["department"]),
+                            ).fetchone()
+                    if not row:
+                        raise LookupError("Approved QR print request not found")
+                    try:
+                        import segno
+                    except ImportError:
+                        raise ValueError("QR generation dependency missing. Install requirements.txt first.")
+                    base_url = os.environ.get("CMMS_PUBLIC_BASE_URL", "").rstrip("/")
+                    if not base_url:
+                        base_url = f"http://{self.headers.get('Host', 'localhost')}"
+                    target = f"{base_url}/?asset_tag={quote(str(row['asset_tag']), safe='')}"
+                    qr = segno.make(target, error="m")
+                    output = io.BytesIO()
+                    qr.save(output, kind="svg", scale=6, border=2, dark="#102A3A", light="#FFFFFF")
+                    body = output.getvalue()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_security_headers()
+                    self.end_headers()
+                    self.wfile.write(body)
+                elif path == "/api/ai/risk":
+                    _, user = self.require_session("recommendations:read")
+                    query = parse_qs(urlparse(self.path).query)
+                    try:
+                        asset_id = int(query.get("asset_id", [""])[0])
+                        if asset_id < 1:
+                            raise ValueError
+                    except ValueError:
+                        raise ValueError("A positive asset_id is required")
+                    with connect_db(db_path) as db:
+                        if user["role"] == "administrator":
+                            asset = db.execute("SELECT * FROM assets WHERE id=?", (asset_id,)).fetchone()
+                        else:
+                            asset = db.execute(
+                                "SELECT * FROM assets WHERE id=? AND department=?",
+                                (asset_id, user["department"]),
+                            ).fetchone()
+                        if asset is None:
+                            self.send_json(404, {"error": "Equipment not found"})
+                            return
+                        assessment = assess_equipment_risk(db, asset)
+                    self.send_json(200, {
+                        "assessment": assessment,
+                        "scope": "maintenance prioritization only; not a clinical or safety certification",
+                    })
                 elif path == "/api/audit":
                     self.require_session()
                     _, user = self.require_session()
@@ -337,7 +550,7 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                     if user["role"] != "administrator":
                         raise PermissionError("Only administrators can list users")
                     with connect_db(db_path) as db:
-                        rows = db.execute("SELECT username, role, created_at FROM users ORDER BY username").fetchall()
+                        rows = db.execute("SELECT username, role, department, created_at FROM users ORDER BY username").fetchall()
                     self.send_json(200, {"users": [dict(row) for row in rows]})
                 else:
                     self.send_json(404, {"error": "Not found"})
@@ -362,7 +575,7 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                     if not username or len(username) > 80 or len(password) > 256:
                         raise ValueError("Invalid username or password length")
                     with connect_db(db_path) as db:
-                        user = db.execute("SELECT username, role, password_hash FROM users WHERE username=?", (username,)).fetchone()
+                        user = db.execute("SELECT username, role, department, password_hash FROM users WHERE username=?", (username,)).fetchone()
                         if not user or not verify_password(password, user["password_hash"]):
                             add_audit(db, username or None, "login_failed", "authentication")
                             self.send_json(401, {"error": "Invalid username or password"})
@@ -376,7 +589,7 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                         add_audit(db, user["username"], "login", "authentication")
                     expires = self.set_cookie(SESSION_COOKIE, session, SESSION_SECONDS, True)
                     clear_preflight = self.set_cookie(CSRF_COOKIE, "", 0, True)
-                    self.send_json(200, {"username": user["username"], "role": user["role"], "csrf_token": csrf}, [expires, clear_preflight])
+                    self.send_json(200, {"username": user["username"], "role": user["role"], "department": user["department"], "csrf_token": csrf}, [expires, clear_preflight])
                 elif path == "/api/logout":
                     _, user = self.require_session()
                     with connect_db(db_path) as db:
@@ -392,24 +605,61 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                     if not isinstance(password, str) or not password or len(password) > 256:
                         raise ValueError("password is required and must be at most 256 characters")
                     role = body.get("role")
+                    department = self.required_text(body, "department", 120) if role != "administrator" else (self.optional_text(body, "department", 120) or "*")
                     if len(password) < 12:
                         raise ValueError("Password must contain at least 12 characters")
                     if role not in ROLES:
                         raise ValueError("Invalid role")
                     with connect_db(db_path) as db:
                         db.execute(
-                            "INSERT INTO users(username,password_hash,role,created_at) VALUES (?,?,?,?)",
-                            (username, hash_password(password), role, utc_now()),
+                            "INSERT INTO users(username,password_hash,role,department,created_at) VALUES (?,?,?,?,?)",
+                            (username, hash_password(password), role, department, utc_now()),
                         )
                         add_audit(db, user["username"], "create", "user", username, {"role": role})
-                    self.send_json(201, {"username": username, "role": role})
+                    self.send_json(201, {"username": username, "role": role, "department": department})
+                elif path == "/api/qr-requests":
+                    _, user = self.require_session("assets:read")
+                    body = self.read_json()
+                    asset_id = self.integer(body, "asset_id", minimum=1)
+                    quantity = self.integer(body, "quantity", minimum=1)
+                    if quantity > 100:
+                        raise ValueError("quantity cannot exceed 100")
+                    priority = body.get("priority", "normal")
+                    if priority not in ("normal", "urgent"):
+                        raise ValueError("Invalid print priority")
+                    with connect_db(db_path) as db:
+                        asset = db.execute(
+                            "SELECT id, department, asset_tag FROM assets WHERE id=? AND active=1",
+                            (asset_id,),
+                        ).fetchone()
+                        if not asset or (
+                            user["role"] != "administrator"
+                            and asset["department"] != user["department"]
+                        ):
+                            raise LookupError("Active asset not found in your department")
+                        now = utc_now()
+                        cursor = db.execute(
+                            """INSERT INTO qr_print_requests
+                               (asset_id,requester,department,quantity,priority,created_at,updated_at)
+                               VALUES (?,?,?,?,?,?,?)""",
+                            (asset_id, user["username"], asset["department"], quantity, priority, now, now),
+                        )
+                        request_id = cursor.lastrowid
+                        add_audit(
+                            db, user["username"], "request_print", "qr_print_request", request_id,
+                            {"asset_tag": asset["asset_tag"], "quantity": quantity, "department": asset["department"]},
+                        )
+                    self.send_json(201, {"id": request_id, "status": "pending", "requester": user["username"]})
                 elif path == "/api/assets":
                     _, user = self.require_session("assets:write")
                     body = self.read_json()
                     asset_tag = self.required_text(body, "asset_tag", 64)
                     name = self.required_text(body, "name", 160)
                     category = self.required_text(body, "category", 100)
-                    department = self.required_text(body, "department", 120)
+                    requested_department = self.required_text(body, "department", 120)
+                    department = requested_department if user["role"] == "administrator" else user["department"]
+                    if user["role"] != "administrator" and requested_department != department:
+                        raise PermissionError("Cannot create equipment outside your assigned department")
                     risk = body.get("risk_level", "medium")
                     interval = self.integer(body, "pm_interval_days", minimum=1)
                     if risk not in ("low", "medium", "high"):
@@ -451,8 +701,9 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                     if not isinstance(used_parts, list):
                         raise ValueError("parts_used must be a list")
                     with connect_db(db_path) as db:
-                        if not db.execute("SELECT id FROM assets WHERE id=? AND active=1", (asset_id,)).fetchone():
-                            raise LookupError("Active asset not found")
+                        asset = db.execute("SELECT id, department FROM assets WHERE id=? AND active=1", (asset_id,)).fetchone()
+                        if not asset or (user["role"] != "administrator" and asset["department"] != user["department"]):
+                            raise LookupError("Active asset not found in your department")
                         now = utc_now()
                         cursor = db.execute(
                             "INSERT INTO work_orders(asset_id,kind,priority,description,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?)",
@@ -469,7 +720,7 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                                 or isinstance(quantity, bool) or not isinstance(quantity, int) or quantity < 1
                             ):
                                 raise ValueError("Each part requires integer part_id and positive quantity")
-                            updated = db.execute("UPDATE parts SET quantity_on_hand=quantity_on_hand-? WHERE id=? AND quantity_on_hand>=?", (quantity, part_id, quantity))
+                            updated = db.execute("UPDATE parts SET quantity_on_hand=quantity_on_hand-? WHERE id=? AND quantity_on_hand>=? AND department=?", (quantity, part_id, quantity, asset["department"]))
                             if updated.rowcount != 1:
                                 raise ValueError(f"Part {part_id} does not exist or has insufficient stock")
                             db.execute("INSERT INTO work_order_parts(work_order_id,part_id,quantity) VALUES (?,?,?)", (order_id, part_id, quantity))
@@ -482,10 +733,11 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                     name = self.required_text(body, "name", 160)
                     quantity = self.integer(body, "quantity_on_hand", minimum=0)
                     minimum = self.integer(body, "minimum_quantity", minimum=0, default=0)
+                    part_department = self.required_text(body, "department", 120) if user["role"] == "administrator" else user["department"]
                     with connect_db(db_path) as db:
                         cursor = db.execute(
-                            "INSERT INTO parts(sku,name,quantity_on_hand,minimum_quantity,unit,created_at) VALUES (?,?,?,?,?,?)",
-                            (sku, name, quantity, minimum, self.optional_text(body, "unit", 40) or "piece", utc_now()),
+                            "INSERT INTO parts(sku,name,quantity_on_hand,minimum_quantity,unit,department,created_at) VALUES (?,?,?,?,?,?,?)",
+                            (sku, name, quantity, minimum, self.optional_text(body, "unit", 40) or "piece", part_department, utc_now()),
                         )
                         part_id = cursor.lastrowid
                         add_audit(db, user["username"], "create", "part", part_id, {"sku": sku})
@@ -498,7 +750,67 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
         def do_PATCH(self) -> None:
             path = urlparse(self.path).path
             try:
-                if path.startswith("/api/work-orders/"):
+                if path.startswith("/api/users/"):
+                    _, actor = self.require_session()
+                    if actor["role"] != "administrator":
+                        raise PermissionError("Only administrators can manage users")
+                    username = path.rsplit("/", 1)[1]
+                    body = self.read_json()
+                    department = self.required_text(body, "department", 120)
+                    with connect_db(db_path) as db:
+                        target = db.execute("SELECT role FROM users WHERE username=?", (username,)).fetchone()
+                        if not target:
+                            raise LookupError("User not found")
+                        role = body.get("role", target["role"])
+                        if role not in ROLES:
+                            raise ValueError("Invalid role")
+                        if role == "administrator" and department == "":
+                            department = "*"
+                        db.execute("UPDATE users SET department=?, role=? WHERE username=?", (department, role, username))
+                        add_audit(db, actor["username"], "assign_department", "user", username, {"department": department, "role": role})
+                    self.send_json(200, {"username": username, "role": role, "department": department})
+                elif path.startswith("/api/qr-requests/"):
+                    _, user = self.require_session()
+                    request_id = int(path.rsplit("/", 1)[1])
+                    body = self.read_json()
+                    action = body.get("action")
+                    if user["role"] != "administrator":
+                        raise PermissionError("Only an administrator can approve or complete QR printing")
+                    with connect_db(db_path) as db:
+                        item = db.execute("SELECT * FROM qr_print_requests WHERE id=?", (request_id,)).fetchone()
+                        if not item:
+                            raise LookupError("QR print request not found")
+                        now = utc_now()
+                        if action == "approve" and item["status"] == "pending":
+                            db.execute(
+                                "UPDATE qr_print_requests SET status='approved', approved_by=?, updated_at=? WHERE id=?",
+                                (user["username"], now, request_id),
+                            )
+                        elif action == "start" and item["status"] == "approved":
+                            db.execute(
+                                "UPDATE qr_print_requests SET status='printing', updated_at=? WHERE id=?",
+                                (now, request_id),
+                            )
+                        elif action == "printed" and item["status"] in ("approved", "printing", "printed"):
+                            reprints = item["reprint_count"] + (1 if item["status"] == "printed" else 0)
+                            db.execute(
+                                """UPDATE qr_print_requests SET status='printed', printed_by=?, printed_at=?,
+                                   reprint_count=?, updated_at=? WHERE id=?""",
+                                (user["username"], now, reprints, now, request_id),
+                            )
+                        elif action == "reject" and item["status"] == "pending":
+                            db.execute(
+                                "UPDATE qr_print_requests SET status='rejected', approved_by=?, updated_at=? WHERE id=?",
+                                (user["username"], now, request_id),
+                            )
+                        else:
+                            raise ValueError("Action is not valid for the current request status")
+                        add_audit(
+                            db, user["username"], action, "qr_print_request", request_id,
+                            {"previous_status": item["status"]},
+                        )
+                    self.send_json(200, {"id": request_id, "action": action})
+                elif path.startswith("/api/work-orders/"):
                     _, user = self.require_session("work_orders:write")
                     order_id = int(path.rsplit("/", 1)[1])
                     body = self.read_json()
@@ -507,8 +819,8 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                         raise ValueError("Invalid work-order status")
                     downtime = self.integer(body, "downtime_minutes", minimum=0, default=0)
                     with connect_db(db_path) as db:
-                        order = db.execute("SELECT status, kind, asset_id FROM work_orders WHERE id=?", (order_id,)).fetchone()
-                        if not order:
+                        order = db.execute("SELECT w.status, w.kind, w.asset_id, a.department FROM work_orders w JOIN assets a ON a.id=w.asset_id WHERE w.id=?", (order_id,)).fetchone()
+                        if not order or (user["role"] != "administrator" and order["department"] != user["department"]):
                             raise LookupError("Work order not found")
                         if order["status"] == "completed":
                             raise ValueError("Completed work orders are final; create a follow-up order for further work")
@@ -525,16 +837,27 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                     _, user = self.require_session("parts:write")
                     part_id = int(path.rsplit("/", 1)[1])
                     body = self.read_json()
-                    delta = self.integer(body, "quantity_delta", nonzero=True)
+                    delta = self.integer(body, "quantity_delta", default=0)
+                    department_change = self.required_text(body, "department", 120) if user["role"] == "administrator" and "department" in body else None
+                    if delta == 0 and department_change is None:
+                        raise ValueError("Provide a non-zero quantity_delta or an administrator department assignment")
                     with connect_db(db_path) as db:
-                        result = db.execute("UPDATE parts SET quantity_on_hand=quantity_on_hand+? WHERE id=? AND quantity_on_hand+?>=0", (delta, part_id, delta))
-                        if result.rowcount != 1:
-                            if not db.execute("SELECT id FROM parts WHERE id=?", (part_id,)).fetchone():
+                        if user["role"] != "administrator" and not db.execute("SELECT id FROM parts WHERE id=? AND department=?", (part_id, user["department"])).fetchone():
+                            raise LookupError("Part not found")
+                        if department_change is not None:
+                            changed = db.execute("UPDATE parts SET department=? WHERE id=?", (department_change, part_id))
+                            if changed.rowcount != 1:
                                 raise LookupError("Part not found")
-                            raise ValueError("Stock quantity cannot become negative")
-                        row = db.execute("SELECT quantity_on_hand FROM parts WHERE id=?", (part_id,)).fetchone()
-                        add_audit(db, user["username"], "adjust_stock", "part", part_id, {"delta": delta, "quantity_on_hand": row["quantity_on_hand"]})
-                    self.send_json(200, {"id": part_id, "quantity_on_hand": row["quantity_on_hand"]})
+                            add_audit(db, user["username"], "assign_department", "part", part_id, {"department": department_change})
+                        if delta:
+                            result = db.execute("UPDATE parts SET quantity_on_hand=quantity_on_hand+? WHERE id=? AND quantity_on_hand+?>=0 AND department=?", (delta, part_id, delta, user["department"])) if user["role"] != "administrator" else db.execute("UPDATE parts SET quantity_on_hand=quantity_on_hand+? WHERE id=? AND quantity_on_hand+?>=0", (delta, part_id, delta))
+                            if result.rowcount != 1:
+                                if not db.execute("SELECT id FROM parts WHERE id=?", (part_id,)).fetchone():
+                                    raise LookupError("Part not found")
+                                raise ValueError("Stock quantity cannot become negative")
+                            add_audit(db, user["username"], "adjust_stock", "part", part_id, {"delta": delta})
+                        row = db.execute("SELECT quantity_on_hand, department FROM parts WHERE id=?", (part_id,)).fetchone()
+                    self.send_json(200, {"id": part_id, "quantity_on_hand": row["quantity_on_hand"], "department": row["department"]})
                 else:
                     self.send_json(404, {"error": "Not found"})
             except Exception as error:
@@ -604,8 +927,8 @@ def ensure_initial_admin(db_path: str, username: str | None, password: str | Non
                 "(at least 12 characters) to create the initial administrator."
             )
         db.execute(
-            "INSERT INTO users(username,password_hash,role,created_at) VALUES (?,?,?,?)",
-            (username.strip(), hash_password(password), "administrator", utc_now()),
+            "INSERT INTO users(username,password_hash,role,department,created_at) VALUES (?,?,?,?,?)",
+            (username.strip(), hash_password(password), "administrator", "*", utc_now()),
         )
         add_audit(db, username.strip(), "bootstrap", "user", username.strip(), {"role": "administrator"})
 
