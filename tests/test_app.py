@@ -109,6 +109,17 @@ class CMMSTest(unittest.TestCase):
         self.assertIn('data-tab="qr"', page)
         self.assertIn('/api/ai/risk', source)
 
+    def test_equipment_screen_exposes_camera_and_manual_asset_code_lookup(self):
+        source = (Path(__file__).parent.parent / "static" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("function extractAssetTag", source)
+        self.assertIn("BarcodeDetector", source)
+        self.assertIn("getUserMedia", source)
+        self.assertIn('data-start-asset-scanner', source)
+        self.assertIn('data-stop-asset-scanner', source)
+        self.assertIn('id="asset-lookup-form"', source)
+        self.assertIn('requestAllPages("/api/assets", "assets")', source)
+        self.assertIn('visibilitychange', source)
+
     def test_password_hash_is_not_plaintext_and_verifies(self):
         stored = app.hash_password("correct horse battery staple")
         self.assertNotIn("correct horse battery staple", stored)
@@ -135,6 +146,8 @@ class CMMSTest(unittest.TestCase):
         self.assertEqual(response.status, 200)
         self.assertIn('lang="en" dir="ltr"', page)
         self.assertIn("Content-Security-Policy", response.headers)
+        self.assertIn("camera=(self)", response.headers.get("Permissions-Policy", ""))
+        self.assertIn("microphone=()", response.headers.get("Permissions-Policy", ""))
         connection.close()
 
     def test_requires_authentication_and_protects_mutations_with_csrf(self):

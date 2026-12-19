@@ -25,7 +25,7 @@ const text = {
     add_part_row: "Add another part", remove_part: "Remove",
     invalid_part_quantity: "Choose a positive whole-number quantity for each selected part.",
     administrator: "Administrator", biomedical_engineer: "Biomedical engineer", technician: "Technician", department_head: "Department head",
-    last_maintenance: "Last maintenance", founder: "System administrator", portfolio: "Administration overview", total_assets: "Registered equipment", active_assets: "Active equipment", open_orders: "Open work orders", overdue_pm: "Overdue maintenance", staff_accounts: "Staff accounts", low_stock_items: "Low-stock items", recent_activity: "Recent activity", role_distribution: "Accounts by role", account_count: "Accounts", system_scope: "Operational and administrative overview of this installation", quick_access: "Quick access", data_notice: "Live data from this installation. MediCore stores biomedical maintenance records only; do not enter patient or clinical data.", no_activity: "No recent activity.", system_boundary: "MediCore CMMS manages biomedical equipment maintenance only. It is not an HIS or clinical system.", activity_user: "User", activity_action: "Action", activity_target: "Record", activity_time: "Time", view_equipment: "View equipment", view_orders: "View work orders", view_reports: "View reports", view_staff: "Manage staff accounts", status_ok: "Live data loaded", risk_analysis: "Equipment risk indicators", assess_risk: "Assess maintenance risk", risk_score: "Indicator score", risk_band: "Risk band", risk_limited: "Limited data", risk_method: "Rule-based indicator—not a failure probability."
+    last_maintenance: "Last maintenance", founder: "System administrator", portfolio: "Administration overview", total_assets: "Registered equipment", active_assets: "Active equipment", open_orders: "Open work orders", overdue_pm: "Overdue maintenance", staff_accounts: "Staff accounts", low_stock_items: "Low-stock items", recent_activity: "Recent activity", role_distribution: "Accounts by role", account_count: "Accounts", system_scope: "Operational and administrative overview of this installation", quick_access: "Quick access", data_notice: "Live data from this installation. MediCore stores biomedical maintenance records only; do not enter patient or clinical data.", no_activity: "No recent activity.", system_boundary: "MediCore CMMS manages biomedical equipment maintenance only. It is not an HIS or clinical system.", activity_user: "User", activity_action: "Action", activity_target: "Record", activity_time: "Time", view_equipment: "View equipment", view_orders: "View work orders", view_reports: "View reports", view_staff: "Manage staff accounts", status_ok: "Live data loaded", risk_analysis: "Equipment risk indicators", assess_risk: "Assess maintenance risk", risk_score: "Indicator score", risk_band: "Risk band", risk_limited: "Limited data", risk_method: "Rule-based indicator—not a failure probability.", scan_asset: "Scan QR / barcode", start_camera_scan: "Start camera scanner", stop_camera_scan: "Stop scanner", asset_code: "Asset tag or QR URL", find_asset: "Find equipment", scanner_hint: "Camera scanning needs HTTPS (or localhost) and browser support. Manual lookup is always available.", scanner_unsupported: "Camera scanning is unavailable here. Use manual lookup below.", scanner_waiting: "Point the camera at an equipment QR code or barcode.", scanner_not_found: "No matching equipment is available to this account. Check the code or department access.", scanner_found: "Equipment found", scanner_error: "Could not start the camera. Check browser permission and connection security.", scanner_searching: "Searching for equipment..."
   },
   ar: {
     subtitle: "صيانة الأجهزة الطبية الحيوية", logout: "تسجيل الخروج", welcome: "نظام إدارة صيانة الأجهزة الطبية",
@@ -53,7 +53,7 @@ const text = {
     add_part_row: "إضافة قطعة أخرى", remove_part: "إزالة",
     invalid_part_quantity: "أدخل كمية صحيحة موجبة لكل قطعة محددة.",
     administrator: "مسؤول النظام", biomedical_engineer: "مهندس أجهزة طبية", technician: "فني", department_head: "رئيس القسم",
-    last_maintenance: "آخر صيانة", founder: "مسؤول النظام", portfolio: "لوحة إدارة النظام", total_assets: "إجمالي الأجهزة المسجلة", active_assets: "الأجهزة النشطة", open_orders: "أوامر العمل المفتوحة", overdue_pm: "الصيانة المتأخرة", staff_accounts: "حسابات الموظفين", low_stock_items: "الأصناف منخفضة المخزون", recent_activity: "النشاط الأخير", role_distribution: "الحسابات حسب الصلاحية", account_count: "عدد الحسابات", system_scope: "متابعة تشغيل وإدارة هذه النسخة من النظام", quick_access: "الوصول السريع", data_notice: "بيانات مباشرة من هذه النسخة. يخزن MediCore سجلات صيانة الأجهزة الطبية فقط؛ لا تدخل بيانات المرضى أو البيانات السريرية.", no_activity: "لا يوجد نشاط حديث.", system_boundary: "يدير MediCore CMMS صيانة الأجهزة الطبية فقط، وليس نظام معلومات مستشفى أو نظاماً سريرياً.", activity_user: "المستخدم", activity_action: "الإجراء", activity_target: "السجل", activity_time: "الوقت", view_equipment: "عرض الأجهزة", view_orders: "عرض أوامر العمل", view_reports: "عرض التقارير", view_staff: "إدارة حسابات الموظفين", status_ok: "تم تحميل البيانات مباشرة", risk_analysis: "مؤشرات مخاطر الأجهزة", assess_risk: "تحليل مخاطر الصيانة", risk_score: "درجة المؤشر", risk_band: "مستوى الخطورة", risk_limited: "بيانات محدودة", risk_method: "مؤشر قائم على قواعد وليس احتمالاً للعطل."
+    last_maintenance: "آخر صيانة", founder: "مسؤول النظام", portfolio: "لوحة إدارة النظام", total_assets: "إجمالي الأجهزة المسجلة", active_assets: "الأجهزة النشطة", open_orders: "أوامر العمل المفتوحة", overdue_pm: "الصيانة المتأخرة", staff_accounts: "حسابات الموظفين", low_stock_items: "الأصناف منخفضة المخزون", recent_activity: "النشاط الأخير", role_distribution: "الحسابات حسب الصلاحية", account_count: "عدد الحسابات", system_scope: "متابعة تشغيل وإدارة هذه النسخة من النظام", quick_access: "الوصول السريع", data_notice: "بيانات مباشرة من هذه النسخة. يخزن MediCore سجلات صيانة الأجهزة الطبية فقط؛ لا تدخل بيانات المرضى أو البيانات السريرية.", no_activity: "لا يوجد نشاط حديث.", system_boundary: "يدير MediCore CMMS صيانة الأجهزة الطبية فقط، وليس نظام معلومات مستشفى أو نظاماً سريرياً.", activity_user: "المستخدم", activity_action: "الإجراء", activity_target: "السجل", activity_time: "الوقت", view_equipment: "عرض الأجهزة", view_orders: "عرض أوامر العمل", view_reports: "عرض التقارير", view_staff: "إدارة حسابات الموظفين", status_ok: "تم تحميل البيانات مباشرة", risk_analysis: "مؤشرات مخاطر الأجهزة", assess_risk: "تحليل مخاطر الصيانة", risk_score: "درجة المؤشر", risk_band: "مستوى الخطورة", risk_limited: "بيانات محدودة", risk_method: "مؤشر قائم على قواعد وليس احتمالاً للعطل.", scan_asset: "مسح QR أو الباركود", start_camera_scan: "تشغيل ماسح الكاميرا", stop_camera_scan: "إيقاف المسح", asset_code: "رقم الأصل أو رابط QR", find_asset: "البحث عن الجهاز", scanner_hint: "يتطلب المسح بالكاميرا اتصال HTTPS (أو localhost) ومتصفحاً يدعم الميزة. يتوفر الإدخال اليدوي دائماً.", scanner_unsupported: "المسح بالكاميرا غير متاح في هذا المتصفح أو الاتصال. استخدم الإدخال اليدوي أدناه.", scanner_waiting: "وجّه الكاميرا نحو ملصق QR أو الباركود الخاص بالجهاز.", scanner_not_found: "لم يُعثر على جهاز متاح لهذا الحساب. تحقق من الرمز أو صلاحية القسم.", scanner_found: "تم العثور على الجهاز", scanner_error: "تعذر تشغيل الكاميرا. تحقق من الإذن وأمان الاتصال.", scanner_searching: "جارٍ البحث عن الجهاز..."
   }
 };
 
@@ -63,6 +63,10 @@ let user = null;
 let currentTab = "assets";
 const PAGE_SIZE = 50;
 const pageOffsets = {};
+let assetScanStream = null;
+let assetScanTimer = null;
+let assetScanActive = false;
+let assetScanDetector = null;
 const $ = (selector) => document.querySelector(selector);
 const t = (key) => text[locale][key] || key;
 
@@ -128,7 +132,136 @@ function selectField(name, label, options) {
   return `<label>${label}<select name="${escapeHtml(name)}">${options.map(([value, title]) => `<option value="${escapeHtml(String(value))}">${escapeHtml(String(title))}</option>`).join("")}</select></label>`;
 }
 
+function extractAssetTag(rawValue) {
+  const value = String(rawValue || "").trim();
+  if (!value) return "";
+  try {
+    const parsed = new URL(value, window.location.href);
+    const tag = parsed.searchParams.get("asset_tag");
+    if (tag) return tag.trim();
+    if (/^https?:\/\//i.test(value)) return "";
+  } catch (_) {
+    // Non-URL barcode values are treated as raw asset tags.
+  }
+  if (value.startsWith("?")) {
+    const tag = new URLSearchParams(value.slice(1)).get("asset_tag");
+    if (tag) return tag.trim();
+  }
+  return value;
+}
+
+function setAssetScanStatus(message, isError = false) {
+  const status = $("#asset-scan-status");
+  if (!status) return;
+  status.textContent = message;
+  status.className = isError ? "hint error" : "hint";
+}
+
+async function lookupAssetCode(rawValue) {
+  const tag = extractAssetTag(rawValue);
+  const output = $("#asset-scan-result");
+  if (!output) return;
+  output.className = "scan-result";
+  output.textContent = tag ? t("scanner_searching") : t("scanner_not_found");
+  if (!tag) return;
+  try {
+    const assets = await requestAllPages("/api/assets", "assets");
+    const asset = assets.find((item) => String(item.asset_tag || "").toLowerCase() === tag.toLowerCase());
+    if (!asset) {
+      output.className = "notice";
+      output.textContent = t("scanner_not_found");
+      return;
+    }
+    output.innerHTML = `<strong>${escapeHtml(t("scanner_found"))}</strong><p>${escapeHtml(asset.asset_tag)} — ${escapeHtml(asset.name)}</p><span>${escapeHtml(asset.department || "—")} · ${escapeHtml(asset.location || "—")}</span>`;
+  } catch (error) {
+    output.className = "notice";
+    output.textContent = error.message || t("scanner_error");
+  }
+}
+
+function stopAssetScanner(statusMessage = "") {
+  assetScanActive = false;
+  if (assetScanTimer !== null) window.clearTimeout(assetScanTimer);
+  assetScanTimer = null;
+  if (assetScanStream) assetScanStream.getTracks().forEach((track) => track.stop());
+  assetScanStream = null;
+  assetScanDetector = null;
+  const video = $("#asset-scan-video");
+  if (video) {
+    video.pause();
+    video.srcObject = null;
+    video.hidden = true;
+  }
+  const startButton = $("[data-start-asset-scanner]");
+  const stopButton = $("[data-stop-asset-scanner]");
+  if (startButton) startButton.disabled = false;
+  if (stopButton) stopButton.hidden = true;
+  if (statusMessage) setAssetScanStatus(statusMessage);
+}
+
+async function startAssetScanner() {
+  const video = $("#asset-scan-video");
+  const startButton = $("[data-start-asset-scanner]");
+  const stopButton = $("[data-stop-asset-scanner]");
+  if (!video || !startButton) return;
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || typeof window.BarcodeDetector !== "function") {
+    setAssetScanStatus(t("scanner_unsupported"), true);
+    return;
+  }
+  startButton.disabled = true;
+  try {
+    let formats = ["qr_code"];
+    if (typeof window.BarcodeDetector.getSupportedFormats === "function") {
+      const supported = await window.BarcodeDetector.getSupportedFormats();
+      formats = ["qr_code", "code_128", "code_39", "code_93", "ean_13", "ean_8", "upc_a", "upc_e", "itf", "codabar"]
+        .filter((format) => supported.includes(format));
+    }
+    if (!formats.length) {
+      setAssetScanStatus(t("scanner_unsupported"), true);
+      return;
+    }
+    assetScanDetector = new window.BarcodeDetector({ formats });
+    assetScanStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: "environment" } },
+      audio: false
+    });
+    video.srcObject = assetScanStream;
+    video.hidden = false;
+    await video.play();
+    assetScanActive = true;
+    stopButton.hidden = false;
+    setAssetScanStatus(t("scanner_waiting"));
+
+    const detectFrame = async () => {
+      if (!assetScanActive) return;
+      try {
+        const detected = await assetScanDetector.detect(video);
+        const match = detected.find((item) => item.rawValue);
+        if (match) {
+          const rawValue = match.rawValue;
+          const input = $("#asset-lookup-form input[name='asset_code']");
+          if (input) input.value = rawValue;
+          stopAssetScanner(t("scanner_found"));
+          await lookupAssetCode(rawValue);
+          return;
+        }
+      } catch (_) {
+        stopAssetScanner(t("scanner_error"));
+        return;
+      }
+      assetScanTimer = window.setTimeout(detectFrame, 250);
+    };
+    detectFrame();
+  } catch (_) {
+    stopAssetScanner(t("scanner_error"));
+  } finally {
+    if (!assetScanActive) startButton.disabled = false;
+  }
+}
+
+
 async function loadTab(tab = currentTab) {
+  stopAssetScanner();
   currentTab = tab;
   document.querySelectorAll(".tabs button").forEach((button) => button.classList.toggle("active", button.dataset.tab === tab));
   const view = $("#view");
@@ -162,21 +295,42 @@ async function loadTab(tab = currentTab) {
       const scannedTag = new URLSearchParams(window.location.search).get("asset_tag");
       const scannedAsset = scannedTag ? assets.find((asset) => asset.asset_tag === scannedTag) : null;
       const scanNotice = !scannedTag ? "" : scannedAsset
-        ? '<div class="scan-result"><strong>' + (locale === "ar" ? "تم العثور على الجهاز" : "Scanned equipment found") + '</strong><p>' +
+        ? '<div class="scan-result"><strong">' + (locale === "ar" ? "تم العثور على الجهاز" : "Scanned equipment found") + '</strong><p>' +
           escapeHtml(scannedAsset.asset_tag + " — " + scannedAsset.name) + '</p><span>' +
           escapeHtml(scannedAsset.department + " · " + scannedAsset.location) + '</span></div>'
-        : '<div class="notice" role="status">' + (locale === "ar" ? "لم يتم العثور على الجهاز في بيانات القسم المسموح بها. تحقق من الملصق أو صلاحيات الحساب." : "Equipment was not found in the data available to this department. Check the label or account permissions.") + '</div>';
+        : "";
       const assetForm = canWrite("assets") ? `<form id="asset-form" class="grid">${field("asset_tag", t("asset_tag"))}${field("name", t("equipment_name"))}${field("category", t("category"))}${field("department", t("department"))}
         ${field("manufacturer", t("manufacturer"), "text", false)}${field("model", t("model"), "text", false)}${field("serial_number", t("serial"), "text", false)}${field("location", t("location"), "text", false)}
         ${field("last_maintenance_date", t("last_maintenance"), "date", false)}${selectField("risk_level", t("risk"), [["low", t("low")], ["medium", t("medium")], ["high", t("high")]])}${field("pm_interval_days", t("pm_days"), "number")}
         <button type="submit">${t("add_equipment")}</button></form>` : "";
       view.innerHTML = `<div class="section-heading"><h2>${t("assets")}</h2></div>
         ${scanNotice}
+        <section class="asset-scanner" aria-labelledby="asset-scanner-title">
+          <h3 id="asset-scanner-title">${t("scan_asset")}</h3>
+          <div class="scanner-controls">
+            <button type="button" data-start-asset-scanner>${t("start_camera_scan")}</button>
+            <button type="button" class="secondary" data-stop-asset-scanner hidden>${t("stop_camera_scan")}</button>
+          </div>
+          <video id="asset-scan-video" playsinline muted hidden></video>
+          <p id="asset-scan-status" class="hint" role="status"></p>
+          <form id="asset-lookup-form" class="grid">${field("asset_code", t("asset_code"))}<button type="submit">${t("find_asset")}</button></form>
+          <div id="asset-scan-result" aria-live="polite"></div>
+          <p class="hint">${t("scanner_hint")}</p>
+        </section>
         ${assetForm}
         <h3>${t("equipment")}</h3>${table([t("tag"), t("equipment"), t("category"), t("department"), t("location"), t("risk")], assets.map((a) => [a.asset_tag, a.name, a.category, a.department, a.location, a.risk_level]))}
         ${paginationControls("assets", assetResponse.pagination)}
         ${user.role === "department_head" ? "" : `<h3>${t("next_pm")}</h3>${table([t("tag"), t("equipment"), t("due")], recommendations.map((r) => [r.asset_tag, r.name, `${r.due_date} (${r.status})`]))}`}
         ${user.role === "department_head" ? "" : `<h3>${t("risk_analysis")}</h3><div id="risk-assessments">${assets.filter((a) => a.active).map((a) => `<div class="risk-row"><span>${escapeHtml(a.asset_tag)} — ${escapeHtml(a.name)}</span><button type="button" class="secondary" data-risk-asset="${a.id}">${t("assess_risk")}</button><div id="risk-result-${a.id}" aria-live="polite"></div></div>`).join("")}</div>`}`;
+      $("#asset-lookup-form")?.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        stopAssetScanner();
+        const code = new FormData(event.currentTarget).get("asset_code");
+        await lookupAssetCode(code);
+      });
+      $("[data-start-asset-scanner]")?.addEventListener("click", startAssetScanner);
+      $("[data-stop-asset-scanner]")?.addEventListener("click", () => stopAssetScanner());
+      if (scannedTag) lookupAssetCode(scannedTag);
       $("#risk-assessments")?.addEventListener("click", async (event) => {
         const button = event.target.closest("[data-risk-asset]");
         if (!button) return;
@@ -435,5 +589,8 @@ $("#logout").addEventListener("click", async () => {
 });
 
 document.querySelectorAll(".tabs button").forEach((button) => button.addEventListener("click", () => loadTab(button.dataset.tab)));
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && assetScanActive) stopAssetScanner();
+});
 applyLocale();
 request("/api/session").then(enterApp).catch(() => {});

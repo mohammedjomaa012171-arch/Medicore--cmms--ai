@@ -58,3 +58,13 @@ html[dir="rtl"] .topbar { direction: rtl; }
 
 /* System-administrator role summary. */
 .admin-role-section{margin-top:1rem;background:#fbfdfe}.admin-role-section td:last-child{font-weight:700;color:#087c86;text-align:end}
+
+
+/* QR / barcode scanning workspace. */
+.asset-scanner{border:1px solid #dce7ed;border-radius:10px;padding:1rem;margin:1rem 0;background:#fbfdfe}
+.asset-scanner h3{margin-top:0}
+.scanner-controls{display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:.75rem}
+#asset-scan-video{display:block;width:100%;max-width:560px;max-height:360px;object-fit:cover;border-radius:8px;background:#102a3a;margin:.5rem 0}
+#asset-scan-result{margin-top:.75rem}
+#asset-scan-result p{margin:.35rem 0;font-weight:700;color:#174d34}
+@media(max-width:640px){.asset-scanner{padding:.75rem}.scanner-controls button{width:100%}}
