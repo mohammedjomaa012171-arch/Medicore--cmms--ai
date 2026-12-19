@@ -17,12 +17,12 @@ class CMMSTest(unittest.TestCase):
         app.initialize_database(cls.db_path)
         with app.connect_db(cls.db_path) as db:
             db.execute(
-                "INSERT INTO users(username,password_hash,role,created_at) VALUES (?,?,?,?)",
-                ("admin", app.hash_password("correct horse battery staple"), "administrator", app.utc_now()),
+                "INSERT INTO users(username,password_hash,role,department,created_at) VALUES (?,?,?,?,?)",
+                ("admin", app.hash_password("correct horse battery staple"), "administrator", "*", app.utc_now()),
             )
             db.execute(
-                "INSERT INTO users(username,password_hash,role,created_at) VALUES (?,?,?,?)",
-                ("head", app.hash_password("department head password"), "department_head", app.utc_now()),
+                "INSERT INTO users(username,password_hash,role,department,created_at) VALUES (?,?,?,?,?)",
+                ("head", app.hash_password("department head password"), "department_head", "Ward", app.utc_now()),
             )
         cls.server = app.create_server(cls.db_path, b"test-signing-key-with-at-least-32-bytes", port=0)
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
@@ -71,6 +71,16 @@ class CMMSTest(unittest.TestCase):
         self.assertEqual(status, 201)
         return response["id"]
 
+    def test_system_administrator_workspace_is_admin_only_and_preserves_integrated_sections(self):
+        source = (Path(__file__).parent.parent / "static" / "app.js").read_text(encoding="utf-8")
+        page = (Path(__file__).parent.parent / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('if (tab === "founder")', source)
+        self.assertIn('user.role !== "administrator"', source)
+        self.assertIn("role_distribution", source)
+        self.assertIn('data-tab="founder"', page)
+        self.assertIn('data-tab="qr"', page)
+        self.assertIn('/api/ai/risk', source)
+
     def test_password_hash_is_not_plaintext_and_verifies(self):
         stored = app.hash_password("correct horse battery staple")
         self.assertNotIn("correct horse battery staple", stored)
@@ -99,14 +109,6 @@ class CMMSTest(unittest.TestCase):
         self.assertIn("Content-Security-Policy", response.headers)
         connection.close()
 
-    def test_system_administrator_workspace_is_admin_only_and_reads_operational_metrics(self):
-        source = (Path(__file__).parent.parent / "static" / "app.js").read_text(encoding="utf-8")
-        page = (Path(__file__).parent.parent / "static" / "index.html").read_text(encoding="utf-8")
-        self.assertIn('user.role !== "administrator"', source)
-        self.assertIn('request("/api/audit")', source)
-        self.assertIn("role_distribution", source)
-        self.assertIn('data-tab="founder"', page)
-
     def test_requires_authentication_and_protects_mutations_with_csrf(self):
         status, body, _ = self.request("GET", "/api/assets")
         self.assertEqual(status, 401)
@@ -119,6 +121,56 @@ class CMMSTest(unittest.TestCase):
             cookie, csrf,
         )
         self.assertEqual(status, 201, body)
+
+    def test_role_permission_matrix_for_every_read_api(self):
+        with app.connect_db(self.db_path) as db:
+            db.execute(
+                "INSERT OR IGNORE INTO users(username,password_hash,role,department,created_at) VALUES (?,?,?,?,?)",
+                ("matrix-biomed", app.hash_password("matrix biomedical password"), "biomedical_engineer", "Ward", app.utc_now()),
+            )
+            db.execute(
+                "INSERT OR IGNORE INTO users(username,password_hash,role,department,created_at) VALUES (?,?,?,?,?)",
+                ("matrix-tech", app.hash_password("matrix technician password"), "technician", "Ward", app.utc_now()),
+            )
+        cases = [
+            ("matrix-biomed", "matrix biomedical password", {
+                "/api/assets": 200, "/api/work-orders": 200, "/api/parts": 200,
+                "/api/reports": 200, "/api/recommendations": 200, "/api/audit": 403, "/api/users": 403,
+            }),
+            ("matrix-tech", "matrix technician password", {
+                "/api/assets": 200, "/api/work-orders": 200, "/api/parts": 200,
+                "/api/reports": 403, "/api/recommendations": 200, "/api/audit": 403, "/api/users": 403,
+            }),
+            ("head", "department head password", {
+                "/api/assets": 200, "/api/work-orders": 200, "/api/parts": 403,
+                "/api/reports": 200, "/api/recommendations": 403, "/api/audit": 403, "/api/users": 403,
+            }),
+            ("admin", "correct horse battery staple", {
+                "/api/assets": 200, "/api/work-orders": 200, "/api/parts": 200,
+                "/api/reports": 200, "/api/recommendations": 200, "/api/audit": 200, "/api/users": 200,
+            }),
+        ]
+        for username, password, expected in cases:
+            with self.subTest(role=username):
+                cookie, _ = self.authenticate(username, password)
+                for path, status_expected in expected.items():
+                    status, _, _ = self.request("GET", path, cookie=cookie)
+                    self.assertEqual(status, status_expected, f"{username} -> {path}")
+
+    def test_legacy_database_migration_adds_department_columns(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "legacy.sqlite3")
+            with app.connect_db(path) as db:
+                db.execute("CREATE TABLE users (username TEXT PRIMARY KEY, password_hash TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL)")
+                db.execute("CREATE TABLE parts (id INTEGER PRIMARY KEY, sku TEXT NOT NULL UNIQUE, name TEXT NOT NULL, quantity_on_hand INTEGER NOT NULL, minimum_quantity INTEGER NOT NULL DEFAULT 0, unit TEXT NOT NULL DEFAULT 'piece', created_at TEXT NOT NULL)")
+                db.execute("INSERT INTO users VALUES ('old-user','hash','technician','2025-01-01')")
+                db.execute("INSERT INTO parts(sku,name,quantity_on_hand,created_at) VALUES ('OLD-1','Old part',1,'2025-01-01')")
+            app.initialize_database(path)
+            with app.connect_db(path) as db:
+                user = db.execute("SELECT department FROM users WHERE username='old-user'").fetchone()
+                part = db.execute("SELECT department FROM parts WHERE sku='OLD-1'").fetchone()
+            self.assertEqual(user["department"], "")
+            self.assertEqual(part["department"], "")
 
     def test_department_head_is_read_only_for_reports_and_assets(self):
         cookie, csrf = self.authenticate("head", "department head password")
@@ -133,6 +185,140 @@ class CMMSTest(unittest.TestCase):
         status, _, _ = self.request("GET", "/api/users", cookie=cookie)
         self.assertEqual(status, 403)
 
+    def test_department_head_cannot_read_other_department_assets_or_orders(self):
+        admin_cookie, admin_csrf = self.authenticate()
+        status, _, _ = self.request(
+            "POST", "/api/assets",
+            {"asset_tag": "ICU-ONLY", "name": "ICU Monitor", "category": "Monitor", "department": "ICU", "pm_interval_days": 30},
+            admin_cookie, admin_csrf,
+        )
+        self.assertEqual(status, 201)
+        head_cookie, _ = self.authenticate("head", "department head password")
+        status, assets, _ = self.request("GET", "/api/assets", cookie=head_cookie)
+        self.assertEqual(status, 200)
+        self.assertFalse(any(asset["asset_tag"] == "ICU-ONLY" for asset in assets["assets"]))
+        status, orders, _ = self.request("GET", "/api/work-orders", cookie=head_cookie)
+        self.assertEqual(status, 200)
+        self.assertFalse(any(order.get("asset_tag") == "ICU-ONLY" for order in orders["work_orders"]))
+
+    def test_cross_department_reads_and_mutations_are_blocked(self):
+        admin_cookie, admin_csrf = self.authenticate()
+        status, asset, _ = self.request(
+            "POST", "/api/assets",
+            {"asset_tag": "ICU-SECURE", "name": "ICU Ventilator", "category": "Ventilator", "department": "ICU", "pm_interval_days": 30},
+            admin_cookie, admin_csrf,
+        )
+        self.assertEqual(status, 201)
+        status, part, _ = self.request(
+            "POST", "/api/parts",
+            {"sku": "ICU-FILTER", "name": "Ventilator filter", "quantity_on_hand": 4, "department": "ICU"},
+            admin_cookie, admin_csrf,
+        )
+        self.assertEqual(status, 201)
+        status, order, _ = self.request(
+            "POST", "/api/work-orders",
+            {"asset_id": asset["id"], "kind": "corrective", "description": "ICU service"},
+            admin_cookie, admin_csrf,
+        )
+        self.assertEqual(status, 201)
+        status, ward_asset, _ = self.request(
+            "POST", "/api/assets",
+            {"asset_tag": "WARD-SECURE", "name": "Ward Monitor", "category": "Monitor", "department": "Ward", "pm_interval_days": 30},
+            admin_cookie, admin_csrf,
+        )
+        self.assertEqual(status, 201)
+        status, ward_order, _ = self.request(
+            "POST", "/api/work-orders",
+            {"asset_id": ward_asset["id"], "kind": "corrective", "description": "Ward repair"},
+            admin_cookie, admin_csrf,
+        )
+        self.assertEqual(status, 201)
+        # Simulate a legacy/inconsistent relationship to prove the read path never exposes a foreign part.
+        with app.connect_db(self.db_path) as db:
+            db.execute(
+                "INSERT INTO work_order_parts(work_order_id,part_id,quantity) VALUES (?,?,?)",
+                (ward_order["id"], part["id"], 1),
+            )
+
+        with app.connect_db(self.db_path) as db:
+            db.execute(
+                "INSERT INTO users(username,password_hash,role,department,created_at) VALUES (?,?,?,?,?)",
+                ("ward-biomed", app.hash_password("ward biomedical account password"), "biomedical_engineer", "Ward", app.utc_now()),
+            )
+        head_cookie, head_csrf = self.authenticate("head", "department head password")
+        biomed_cookie, biomed_csrf = self.authenticate("ward-biomed", "ward biomedical account password")
+        for path, key, collection in (
+            ("/api/assets", "assets", "asset_tag"),
+            ("/api/work-orders", "work_orders", "asset_tag"),
+        ):
+            status, payload, _ = self.request("GET", path, cookie=head_cookie)
+            self.assertEqual(status, 200)
+            self.assertFalse(any(
+                row.get(collection) in ("ICU-SECURE", "ICU-FILTER")
+                for row in payload[key]
+            ))
+        status, _, _ = self.request("GET", "/api/parts", cookie=head_cookie)
+        self.assertEqual(status, 403)
+        status, ward_orders, _ = self.request("GET", "/api/work-orders", cookie=biomed_cookie)
+        self.assertEqual(status, 200)
+        ward_visible = next(row for row in ward_orders["work_orders"] if row["id"] == ward_order["id"])
+        self.assertEqual(ward_visible["parts_used"], [])
+        status, scoped_parts, _ = self.request("GET", "/api/parts", cookie=biomed_cookie)
+        self.assertEqual(status, 200)
+        self.assertFalse(any(row["sku"] == "ICU-FILTER" for row in scoped_parts["parts"]))
+        status, recommendations, _ = self.request("GET", "/api/recommendations", cookie=biomed_cookie)
+        self.assertEqual(status, 200)
+        self.assertFalse(any(row["asset_tag"] == "ICU-SECURE" for row in recommendations["recommendations"]))
+        status, report, _ = self.request("GET", "/api/reports", cookie=head_cookie)
+        self.assertEqual(status, 200)
+        self.assertFalse(any(row["asset_tag"] == "ICU-SECURE" for row in report["by_asset"]))
+        status, _, _ = self.request(
+            "PATCH", f"/api/work-orders/{order['id']}",
+            {"status": "in_progress", "downtime_minutes": 0}, biomed_cookie, biomed_csrf,
+        )
+        self.assertEqual(status, 404)
+        status, _, _ = self.request(
+            "PATCH", f"/api/parts/{part['id']}",
+            {"quantity_delta": 1}, biomed_cookie, biomed_csrf,
+        )
+        self.assertEqual(status, 404)
+
+    def test_administrator_can_assign_department_to_legacy_user_and_part(self):
+        with app.connect_db(self.db_path) as db:
+            db.execute(
+                "INSERT INTO users(username,password_hash,role,department,created_at) VALUES (?,?,?,?,?)",
+                ("legacy-tech", app.hash_password("legacy technician password"), "technician", "", app.utc_now()),
+            )
+            db.execute(
+                "INSERT INTO parts(sku,name,quantity_on_hand,department,created_at) VALUES (?,?,?,?,?)",
+                ("LEGACY-PART", "Legacy part", 2, "", app.utc_now()),
+            )
+            legacy_part_id = db.execute("SELECT id FROM parts WHERE sku='LEGACY-PART'").fetchone()["id"]
+        admin_cookie, admin_csrf = self.authenticate()
+        status, updated_user, _ = self.request(
+            "PATCH", "/api/users/legacy-tech", {"department": "Ward"}, admin_cookie, admin_csrf,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(updated_user["department"], "Ward")
+        status, updated_part, _ = self.request(
+            "PATCH", f"/api/parts/{legacy_part_id}", {"department": "Ward"}, admin_cookie, admin_csrf,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(updated_part["department"], "Ward")
+        legacy_cookie, _ = self.authenticate("legacy-tech", "legacy technician password")
+        status, assets, _ = self.request("GET", "/api/assets", cookie=legacy_cookie)
+        self.assertEqual(status, 200)
+
+    def test_unassigned_non_admin_account_fails_closed(self):
+        with app.connect_db(self.db_path) as db:
+            db.execute(
+                "INSERT INTO users(username,password_hash,role,department,created_at) VALUES (?,?,?,?,?)",
+                ("unassigned", app.hash_password("unassigned account password"), "technician", "", app.utc_now()),
+            )
+        cookie, _ = self.authenticate("unassigned", "unassigned account password")
+        status, _, _ = self.request("GET", "/api/assets", cookie=cookie)
+        self.assertEqual(status, 403)
+
     def test_work_order_inventory_audit_and_downtime_report(self):
         cookie, csrf = self.authenticate()
         status, asset, _ = self.request(
@@ -142,7 +328,7 @@ class CMMSTest(unittest.TestCase):
         )
         self.assertEqual(status, 201)
         asset_id = asset["id"]
-        _, part, _ = self.request("POST", "/api/parts", {"sku": "FUSE-1", "name": "Fuse", "quantity_on_hand": 3, "minimum_quantity": 1}, cookie, csrf)
+        _, part, _ = self.request("POST", "/api/parts", {"sku": "FUSE-1", "name": "Fuse", "quantity_on_hand": 3, "minimum_quantity": 1, "department": "Ward"}, cookie, csrf)
         status, order, _ = self.request(
             "POST", "/api/work-orders",
             {"asset_id": asset_id, "kind": "corrective", "description": "Replace fuse", "parts_used": [{"part_id": part["id"], "quantity": 1}]},
@@ -168,7 +354,7 @@ class CMMSTest(unittest.TestCase):
         cookie, csrf = self.authenticate()
         status, result, _ = self.request(
             "POST", "/api/users",
-            {"username": "biomed-1", "password": "biomedical team password", "role": "biomedical_engineer"},
+            {"username": "biomed-1", "password": "biomedical team password", "role": "biomedical_engineer", "department": "Ward"},
             cookie, csrf,
         )
         self.assertEqual(status, 201)
@@ -180,7 +366,7 @@ class CMMSTest(unittest.TestCase):
     def test_insufficient_parts_roll_back_work_order(self):
         cookie, csrf = self.authenticate()
         asset_id = self.create_asset(cookie, csrf, "ROLLBACK")
-        _, part, _ = self.request("POST", "/api/parts", {"sku": "ROLLBACK-PART", "name": "Test part", "quantity_on_hand": 1}, cookie, csrf)
+        _, part, _ = self.request("POST", "/api/parts", {"sku": "ROLLBACK-PART", "name": "Test part", "quantity_on_hand": 1, "department": "Ward"}, cookie, csrf)
         status, _, _ = self.request(
             "POST", "/api/work-orders",
             {"asset_id": asset_id, "kind": "corrective", "description": "Insufficient parts", "parts_used": [{"part_id": part["id"], "quantity": 100}]},
@@ -236,6 +422,151 @@ class CMMSTest(unittest.TestCase):
         _, recommendations, _ = self.request("GET", "/api/recommendations", cookie=cookie)
         self.assertFalse(any(item["asset_id"] == asset_id for item in recommendations["recommendations"]))
 
+
+
+    def test_qr_print_request_records_requester_and_admin_workflow(self):
+        cookie, csrf = self.authenticate()
+        asset_id = self.create_asset(cookie, csrf, "QR-001")
+        status, request, _ = self.request(
+            "POST", "/api/qr-requests",
+            {"asset_id": asset_id, "quantity": 3, "priority": "urgent"},
+            cookie, csrf,
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(request["requester"], "admin")
+        status, queue, _ = self.request("GET", "/api/qr-requests", cookie=cookie)
+        self.assertEqual(status, 200)
+        item = next(row for row in queue["requests"] if row["id"] == request["id"])
+        self.assertEqual(item["requester"], "admin")
+        self.assertEqual(item["department"], "Ward")
+        self.assertEqual(item["quantity"], 3)
+        self.assertEqual(item["status"], "pending")
+        for action in ("approve", "start", "printed"):
+            status, _, _ = self.request(
+                "PATCH", "/api/qr-requests/" + str(request["id"]),
+                {"action": action}, cookie, csrf,
+            )
+            self.assertEqual(status, 200, action)
+        status, queue, _ = self.request("GET", "/api/qr-requests", cookie=cookie)
+        item = next(row for row in queue["requests"] if row["id"] == request["id"])
+        self.assertEqual(item["status"], "printed")
+        self.assertEqual(item["printed_by"], "admin")
+        self.assertEqual(item["reprint_count"], 0)
+
+        connection = HTTPConnection(self.host, self.port)
+        connection.request(
+            "GET", "/api/qr-requests/" + str(request["id"]) + "/svg",
+            headers={"Cookie": cookie},
+        )
+        response = connection.getresponse()
+        svg = response.read().decode("utf-8")
+        self.assertEqual(response.status, 200)
+        self.assertIn("image/svg+xml", response.getheader("Content-Type", ""))
+        self.assertIn("<svg", svg)
+        connection.close()
+
+    def test_qr_requests_and_printable_labels_are_department_scoped(self):
+        admin_cookie, admin_csrf = self.authenticate()
+        status, asset, _ = self.request(
+            "POST", "/api/assets",
+            {"asset_tag": "ICU-QR-PRIVATE", "name": "ICU Ventilator", "category": "Ventilator",
+             "department": "ICU", "risk_level": "high", "pm_interval_days": 30},
+            admin_cookie, admin_csrf,
+        )
+        self.assertEqual(status, 201)
+        status, request, _ = self.request(
+            "POST", "/api/qr-requests",
+            {"asset_id": asset["id"], "quantity": 2, "priority": "normal"},
+            admin_cookie, admin_csrf,
+        )
+        self.assertEqual(status, 201)
+
+        head_cookie, head_csrf = self.authenticate("head", "department head password")
+        status, queue, _ = self.request("GET", "/api/qr-requests", cookie=head_cookie)
+        self.assertEqual(status, 200)
+        self.assertFalse(any(row["id"] == request["id"] for row in queue["requests"]))
+
+        status, _, _ = self.request(
+            "POST", "/api/qr-requests",
+            {"asset_id": asset["id"], "quantity": 1, "priority": "normal"},
+            head_cookie, head_csrf,
+        )
+        self.assertEqual(status, 404)
+        status, _, _ = self.request(
+            "GET", "/api/qr-requests/" + str(request["id"]) + "/svg",
+            cookie=head_cookie,
+        )
+        self.assertEqual(status, 404)
+
+    def test_equipment_risk_indicator_is_explainable_and_department_scoped(self):
+        admin_cookie, admin_csrf = self.authenticate()
+        status, asset, _ = self.request(
+            "POST", "/api/assets",
+            {"asset_tag": "ICU-RISK-PRIVATE", "name": "ICU Ventilator", "category": "Ventilator",
+             "department": "ICU", "risk_level": "high", "pm_interval_days": 30},
+            admin_cookie, admin_csrf,
+        )
+        self.assertEqual(status, 201)
+        with app.connect_db(self.db_path) as db:
+            db.execute(
+                "UPDATE assets SET last_maintenance_date='2020-01-01' WHERE id=?",
+                (asset["id"],),
+            )
+        status, _, _ = self.request(
+            "POST", "/api/work-orders",
+            {"asset_id": asset["id"], "kind": "corrective", "description": "Unplanned repair"},
+            admin_cookie, admin_csrf,
+        )
+        self.assertEqual(status, 201)
+
+        status, result, _ = self.request(
+            "GET", "/api/ai/risk?asset_id=" + str(asset["id"]),
+            cookie=admin_cookie,
+        )
+        self.assertEqual(status, 200)
+        assessment = result["assessment"]
+        self.assertEqual(assessment["method_type"], "transparent_rule_based_heuristic")
+        self.assertFalse(assessment["is_failure_probability"])
+        self.assertTrue(assessment["advisory_only"])
+        self.assertEqual(assessment["risk_band"], "high")
+        self.assertTrue(any(factor["code"] == "pm_overdue" for factor in assessment["factors"]))
+        self.assertTrue(any(factor["code"] == "corrective_history" for factor in assessment["factors"]))
+
+        head_cookie, _ = self.authenticate("head", "department head password")
+        status, _, _ = self.request(
+            "GET", "/api/ai/risk?asset_id=" + str(asset["id"]),
+            cookie=head_cookie,
+        )
+        self.assertEqual(status, 403)  # The department-head role has no recommendations:read permission.
+        with app.connect_db(self.db_path) as db:
+            db.execute(
+                "INSERT INTO users(username,password_hash,role,department,created_at) VALUES (?,?,?,?,?)",
+                ("icu-biomed", app.hash_password("icu biomedical password"), "biomedical_engineer", "ICU", app.utc_now()),
+            )
+        icu_cookie, _ = self.authenticate("icu-biomed", "icu biomedical password")
+        status, _, _ = self.request(
+            "GET", "/api/ai/risk?asset_id=" + str(asset["id"]),
+            cookie=icu_cookie,
+        )
+        self.assertEqual(status, 200)
+
+        with app.connect_db(self.db_path) as db:
+            db.execute(
+                "INSERT INTO users(username,password_hash,role,department,created_at) VALUES (?,?,?,?,?)",
+                ("risk-ward-biomed", app.hash_password("risk ward biomedical password"), "biomedical_engineer", "Ward", app.utc_now()),
+            )
+        ward_cookie, _ = self.authenticate("risk-ward-biomed", "risk ward biomedical password")
+        status, _, _ = self.request(
+            "GET", "/api/ai/risk?asset_id=" + str(asset["id"]),
+            cookie=ward_cookie,
+        )
+        self.assertEqual(status, 404)
+
+        status, _, _ = self.request(
+            "GET", "/api/ai/risk?asset_id=not-a-number",
+            cookie=icu_cookie,
+        )
+        self.assertEqual(status, 400)
 
 if __name__ == "__main__":
     unittest.main()
