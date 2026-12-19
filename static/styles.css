@@ -24,6 +24,9 @@ button.secondary, nav button { background: #e8f0f4; color: #15384d; }
 .metric { background: #edf6f7; border-radius: 8px; padding: 1rem; }
 .metric strong { display: block; font-size: 1.5rem; color: #087c86; }
 .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
+.pagination { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: .5rem; margin-block: .8rem 1.2rem; }
+.pagination span { margin-inline-end: auto; color: #476273; }
+button:disabled { opacity: .55; cursor: not-allowed; }
 .part-row { display: grid; grid-template-columns: minmax(180px, 2fr) minmax(130px, 1fr) auto; align-items: end; gap: .75rem; }
 .table-wrap { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; }
