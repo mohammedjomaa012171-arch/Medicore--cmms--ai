@@ -108,6 +108,29 @@ class CMMSTest(unittest.TestCase):
         self.assertNotIn('<nav class="tabs">\\n', page)
         self.assertIn('data-tab="qr"', page)
         self.assertIn('/api/ai/risk', source)
+        self.assertIn('data-refresh-founder', source)
+        self.assertIn('/api/qr-requests', source)
+        self.assertIn('data-open-tab="qr"', source)
+        self.assertIn('work_order_status', source)
+        self.assertIn('last_updated', source)
+
+    def test_administrator_dashboard_data_sources_are_available(self):
+        cookie, _ = self.authenticate()
+        cases = [
+            ("/api/assets?limit=50&offset=0", "assets"),
+            ("/api/work-orders?limit=50&offset=0", "work_orders"),
+            ("/api/parts?limit=50&offset=0", "parts"),
+            ("/api/reports", "summary"),
+            ("/api/users?limit=50&offset=0", "users"),
+            ("/api/audit?limit=8&offset=0", "events"),
+            ("/api/qr-requests", "requests"),
+            ("/api/recommendations", "recommendations"),
+        ]
+        for path, expected_key in cases:
+            with self.subTest(path=path):
+                status, payload, _ = self.request("GET", path, cookie=cookie)
+                self.assertEqual(status, 200, payload)
+                self.assertIn(expected_key, payload)
 
     def test_password_hash_is_not_plaintext_and_verifies(self):
         stored = app.hash_password("correct horse battery staple")
