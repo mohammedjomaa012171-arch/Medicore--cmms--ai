@@ -134,3 +134,8 @@ node --check static/app.js
 ```
 
 New QR and risk endpoints are implemented in the current prototype. This repository remains separate from the Libre-based `Medicore-meme` fork; the full Libre-native integration described in the design documents is not yet implemented here.
+
+
+## Compliance and verification baseline
+
+MediCore includes a compliance-by-design documentation baseline covering intended scope, legal review questions, privacy and security controls, software lifecycle, verification planning, and AI governance. These documents are planning and evidence registers, not certificates, legal opinions, or proof of approval by Sudanese authorities. Review applicable requirements with qualified local authorities before hospital deployment. See `docs/compliance/`.
