@@ -145,7 +145,7 @@ async function loadTab(tab = currentTab) {
       const overdue = (recommendations.recommendations || []).filter((item) => item.status === "overdue").length;
       const openOrders = orders.filter((item) => ["open", "in_progress"].includes(item.status)).length;
       const lowStock = parts.filter((item) => Number(item.quantity_on_hand) <= Number(item.minimum_quantity)).length;
-      const activeAssets = assets.filter((item) => item.active !== 0).length;
+      const activeAssets = assets.filter((item) => Number(item.active) === 1).length;
       const metrics = [[t("total_assets"), assets.length, "assets"], [t("active_assets"), activeAssets, "assets"], [t("open_orders"), openOrders, "work-orders"], [t("overdue_pm"), overdue, "assets"], [t("low_stock_items"), lowStock, "parts"], [t("staff_accounts"), users.length, "users"], [t("total_orders"), reportResponse.summary?.work_orders ?? orders.length, "reports"]];
       const roleRows = ["administrator", "biomedical_engineer", "technician", "department_head"].map((role) => [t(role), users.filter((item) => item.role === role).length]);
       const activityRows = events.slice(0, 8).map((event) => [event.actor || "—", event.action, event.entity, event.created_at]);
