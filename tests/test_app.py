@@ -104,6 +104,8 @@ class CMMSTest(unittest.TestCase):
         self.assertIn('user.role !== "administrator"', source)
         self.assertIn("role_distribution", source)
         self.assertIn('data-tab="founder"', page)
+        self.assertIn('<nav class="tabs">\n        <button data-tab="founder"', page)
+        self.assertNotIn('<nav class="tabs">\\n', page)
         self.assertIn('data-tab="qr"', page)
         self.assertIn('/api/ai/risk', source)
 
