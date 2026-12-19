@@ -146,6 +146,8 @@ class CMMSTest(unittest.TestCase):
         self.assertEqual(response.status, 200)
         self.assertIn('lang="en" dir="ltr"', page)
         self.assertIn("Content-Security-Policy", response.headers)
+        self.assertIn("camera=(self)", response.headers.get("Permissions-Policy", ""))
+        self.assertIn("microphone=()", response.headers.get("Permissions-Policy", ""))
         connection.close()
 
     def test_requires_authentication_and_protects_mutations_with_csrf(self):
