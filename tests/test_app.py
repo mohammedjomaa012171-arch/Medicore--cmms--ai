@@ -683,6 +683,66 @@ class CMMSTest(unittest.TestCase):
                 self.assertEqual(status, 200)
 
 
+    def test_qr_and_ai_routes_follow_complete_role_matrix(self):
+        admin_cookie, admin_csrf = self.authenticate()
+        asset_id = self.create_asset(admin_cookie, admin_csrf, "AUTH-MATRIX-QR")
+
+        status, created, _ = self.request(
+            "POST", "/api/qr-requests",
+            {"asset_id": asset_id, "quantity": 1, "priority": "normal"},
+            admin_cookie, admin_csrf,
+        )
+        self.assertEqual(status, 201)
+        request_id = created["id"]
+
+        credentials = {
+            "administrator": ("admin", "correct horse battery staple"),
+            "biomedical_engineer": ("engineer", "biomedical engineer password"),
+            "technician": ("technician", "technician account password"),
+            "department_head": ("head", "department head password"),
+        }
+        risk_allowed = {"administrator", "biomedical_engineer", "technician"}
+
+        for role, (username, password) in credentials.items():
+            cookie, csrf = self.authenticate(username, password)
+            with self.subTest(role=role, route="GET /api/qr-requests"):
+                status, _, _ = self.request("GET", "/api/qr-requests", cookie=cookie)
+                self.assertEqual(status, 200)
+            with self.subTest(role=role, route="GET /api/ai/risk"):
+                status, _, _ = self.request(
+                    "GET", "/api/ai/risk?asset_id=" + str(asset_id), cookie=cookie
+                )
+                self.assertEqual(status, 200 if role in risk_allowed else 403)
+            with self.subTest(role=role, route="POST /api/qr-requests"):
+                status, _, _ = self.request(
+                    "POST", "/api/qr-requests",
+                    {"asset_id": asset_id, "quantity": 1, "priority": "normal"},
+                    cookie, csrf,
+                )
+                self.assertEqual(status, 201)
+            with self.subTest(role=role, route="PATCH /api/qr-requests/{id}"):
+                status, _, _ = self.request(
+                    "PATCH", "/api/qr-requests/" + str(request_id),
+                    {"action": "approve"}, cookie, csrf,
+                )
+                self.assertEqual(status, 200 if role == "administrator" else 403)
+            with self.subTest(role=role, route="PATCH /api/users/{username}"):
+                status, _, _ = self.request(
+                    "PATCH", "/api/users/engineer",
+                    {"department": "Ward"}, cookie, csrf,
+                )
+                self.assertEqual(status, 200 if role == "administrator" else 403)
+
+        for method, path, payload in (
+            ("GET", "/api/qr-requests", None),
+            ("GET", "/api/ai/risk?asset_id=" + str(asset_id), None),
+            ("POST", "/api/qr-requests", {"asset_id": asset_id, "quantity": 1, "priority": "normal"}),
+            ("PATCH", "/api/qr-requests/" + str(request_id), {"action": "approve"}),
+        ):
+            with self.subTest(method=method, path=path, authentication="missing"):
+                status, _, _ = self.request(method, path, payload)
+                self.assertEqual(status, 401)
+
     def test_request_validation_rejects_malformed_wrong_type_and_oversized_json(self):
         status, response = self.raw_request("POST", "/api/login", b"{")
         self.assertEqual(status, 400)
