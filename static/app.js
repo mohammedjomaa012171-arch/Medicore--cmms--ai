@@ -407,7 +407,7 @@ async function enterApp(session) {
       button.hidden = Boolean(restrictedTo[button.dataset.tab] && !restrictedTo[button.dataset.tab].includes(session.role));
     }
   });
-  await loadTab("assets");
+  await loadTab(session.role === "administrator" ? "founder" : "assets");
 }
 
 $("#language").addEventListener("click", () => {
