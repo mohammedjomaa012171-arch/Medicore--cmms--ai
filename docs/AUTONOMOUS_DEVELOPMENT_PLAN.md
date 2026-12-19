@@ -40,7 +40,8 @@ Before each implementation increment, record the existing functions and public i
 - [ ] Work orders: assignment, priority, status lifecycle, failure mode/cause/action/outcome fields, timestamps, technician notes, and full history.
 - [ ] Preventive maintenance: configurable schedules, due/overdue view, completion evidence, and audit trail.
 - [ ] Inventory: stock movement ledger, minimum/reorder levels, suppliers, part compatibility, and audited adjustments.
-- [ ] QR: generate/download/print labels, stable asset URL/identifier, bulk generation, print request queue, approval, and shared-station printing.
+- [ ] QR: generate/download/print labels, stable asset URL/identifier, bulk generation, print request queue, approval, shared-station printing, and pilot-tested camera scan.
+- [ ] Camera scanner and manual asset-code lookup: implementation added on `feat/offline-qr-camera-scanner`; CI and browser-device verification pending.
 - [ ] Reports: equipment availability/downtime, PM compliance, repeat faults, workload, and inventory consumption.
 - [ ] Notifications: in-app alerts for due/overdue PM and pending approvals; keep email/SMS optional.
 
