@@ -1,6 +1,7 @@
 from contextlib import redirect_stderr
 from io import StringIO
 import json
+import sqlite3
 import tempfile
 import threading
 import unittest
