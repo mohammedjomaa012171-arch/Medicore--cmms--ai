@@ -139,3 +139,8 @@ New QR and risk endpoints are implemented in the current prototype. This reposit
 ## Compliance and verification baseline
 
 MediCore includes a compliance-by-design documentation baseline covering intended scope, legal review questions, privacy and security controls, software lifecycle, verification planning, and AI governance. These documents are planning and evidence registers, not certificates, legal opinions, or proof of approval by Sudanese authorities. Review applicable requirements with qualified local authorities before hospital deployment. See `docs/compliance/`.
+
+
+## Paginated management lists
+
+Equipment, work orders, spare parts, staff accounts, and audit events use bounded pagination (default 50, maximum 100 records per page). Responses include `pagination.limit`, `pagination.offset`, `pagination.total`, and `pagination.has_more`; the browser provides previous/next navigation. Administrator overview loads all relevant pages when calculating exact counts and staff role distribution.
