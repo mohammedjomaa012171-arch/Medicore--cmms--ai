@@ -33,6 +33,23 @@ PERMISSIONS = {
 }
 
 
+class AuthenticationError(PermissionError):
+    """Authentication failed even if a signed but revoked cookie is present."""
+
+
+MIGRATIONS = (
+    (1, """
+        CREATE TABLE IF NOT EXISTS sessions (
+            session_hash TEXT PRIMARY KEY,
+            username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+            expires_at INTEGER NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
+    """),
+)
+
+
 SCHEMA = """
 PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS users (
@@ -145,6 +162,16 @@ def initialize_database(path: str) -> None:
         part_columns = {row["name"] for row in db.execute("PRAGMA table_info(parts)")}
         if "department" not in part_columns:
             db.execute("ALTER TABLE parts ADD COLUMN department TEXT NOT NULL DEFAULT ''")
+        current_version = db.execute("PRAGMA user_version").fetchone()[0]
+        for version, migration in MIGRATIONS:
+            if version <= current_version:
+                continue
+            db.executescript("BEGIN IMMEDIATE;\n" + migration + f"\nPRAGMA user_version = {version};\nCOMMIT;")
+            current_version = version
+
+
+def hash_session_id(session_id: str) -> str:
+    return hashlib.sha256(session_id.encode("utf-8")).hexdigest()
 
 
 def hash_password(password: str) -> str:
@@ -308,12 +335,18 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
 
         def require_session(self, permission: str | None = None) -> tuple[dict, sqlite3.Row]:
             session = self.decode_session()
-            if not session:
-                raise PermissionError("Authentication required")
+            session_id = session.get("session_id") if session else None
+            if not session or not isinstance(session_id, str):
+                raise AuthenticationError("Authentication required")
             with connect_db(db_path) as db:
-                user = db.execute("SELECT username, role, department FROM users WHERE username = ?", (session["username"],)).fetchone()
+                user = db.execute(
+                    """SELECT u.username, u.role, u.department
+                       FROM users u JOIN sessions s ON s.username = u.username
+                       WHERE u.username = ? AND s.session_hash = ? AND s.expires_at > ?""",
+                    (session["username"], hash_session_id(session_id), int(datetime.now(timezone.utc).timestamp())),
+                ).fetchone()
             if not user:
-                raise PermissionError("Authentication required")
+                raise AuthenticationError("Authentication required")
             if permission:
                 granted = PERMISSIONS[user["role"]]
                 if "*" not in granted and permission not in granted:
@@ -581,18 +614,25 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                             self.send_json(401, {"error": "Invalid username or password"})
                             return
                         csrf = secrets.token_urlsafe(32)
+                        session_id = secrets.token_urlsafe(32)
+                        expires_at = int(datetime.now(timezone.utc).timestamp()) + SESSION_SECONDS
                         session = self.encode_session({
-                            "username": user["username"],
-                            "csrf": csrf,
-                            "expires": int(datetime.now(timezone.utc).timestamp()) + SESSION_SECONDS,
+                            "username": user["username"], "session_id": session_id,
+                            "csrf": csrf, "expires": expires_at,
                         })
+                        db.execute("DELETE FROM sessions WHERE expires_at <= ?", (int(datetime.now(timezone.utc).timestamp()),))
+                        db.execute(
+                            "INSERT INTO sessions(session_hash, username, expires_at, created_at) VALUES (?,?,?,?)",
+                            (hash_session_id(session_id), user["username"], expires_at, utc_now()),
+                        )
                         add_audit(db, user["username"], "login", "authentication")
                     expires = self.set_cookie(SESSION_COOKIE, session, SESSION_SECONDS, True)
                     clear_preflight = self.set_cookie(CSRF_COOKIE, "", 0, True)
                     self.send_json(200, {"username": user["username"], "role": user["role"], "department": user["department"], "csrf_token": csrf}, [expires, clear_preflight])
                 elif path == "/api/logout":
-                    _, user = self.require_session()
+                    session, user = self.require_session()
                     with connect_db(db_path) as db:
+                        db.execute("DELETE FROM sessions WHERE session_hash = ?", (hash_session_id(session["session_id"]),))
                         add_audit(db, user["username"], "logout", "authentication")
                     self.send_json(200, {"ok": True}, [self.set_cookie(SESSION_COOKIE, "", 0, True)])
                 elif path == "/api/users":
@@ -899,7 +939,9 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
             self.wfile.write(body)
 
         def handle_error(self, error: Exception) -> None:
-            if isinstance(error, PermissionError):
+            if isinstance(error, AuthenticationError):
+                status = 401
+            elif isinstance(error, PermissionError):
                 status = 403 if self.decode_session() else 401
             elif isinstance(error, LookupError):
                 status = 404
