@@ -71,7 +71,11 @@ The default listener is loopback-only. For TLS-terminated deployments, set `CMMS
 python3 -m unittest discover -s tests -v
 ```
 
-The tests cover password hashing, authentication and CSRF enforcement, role access, asset registration, inventory consumption and rollback, audit events, downtime reporting, and advisory-only PM recommendations. Tests use an isolated temporary database and an ephemeral HTTP port.
+The tests cover password hashing, authentication and CSRF enforcement, role access, asset registration, inventory consumption and rollback, audit events, downtime reporting, advisory-only PM recommendations, and verified database backup/restore. Tests use isolated temporary databases and an ephemeral HTTP port.
+
+## Database backup and restore
+
+Use the standard-library utility in [docs/DATABASE_BACKUP_RESTORE.md](docs/DATABASE_BACKUP_RESTORE.md) to create a consistent backup or restore a validated backup. Stop the CMMS server before restoring. Existing target databases are never overwritten without an explicit confirmation, and a safety backup is created before replacement.
 
 ## API outline
 
