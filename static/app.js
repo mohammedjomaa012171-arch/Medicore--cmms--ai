@@ -135,10 +135,12 @@ async function loadTab(tab = currentTab) {
   try {
     if (tab === "founder") {
       if (!user || user.role !== "administrator") { showMessage(t("forbidden"), true); view.textContent = t("forbidden"); return; }
-      const [assetResponse, orderResponse, partResponse, reportResponse, userResponse, auditResponse] = await Promise.all([
-        request("/api/assets"), request("/api/work-orders"), request("/api/parts"), request("/api/reports"), request("/api/users"), request("/api/audit")
+      const [assets, orders, parts, reportResponse, users, auditResponse] = await Promise.all([
+        requestAllPages("/api/assets", "assets"), requestAllPages("/api/work-orders", "work_orders"),
+        requestAllPages("/api/parts", "parts"), request("/api/reports"), requestAllPages("/api/users", "users"),
+        request("/api/audit?limit=8&offset=0")
       ]);
-      const assets = assetResponse.assets || [], orders = orderResponse.work_orders || [], parts = partResponse.parts || [], users = userResponse.users || [], events = auditResponse.events || [];
+      const events = auditResponse.events || [];
       const recommendations = await request("/api/recommendations").catch(() => ({ recommendations: [] }));
       const overdue = (recommendations.recommendations || []).filter((item) => item.status === "overdue").length;
       const openOrders = orders.filter((item) => ["open", "in_progress"].includes(item.status)).length;
