@@ -722,5 +722,78 @@ class CMMSTest(unittest.TestCase):
         self.assertIn("OperationalError", logs.getvalue())
 
 
+    def test_management_lists_return_bounded_pages_and_total_metadata(self):
+        cookie, csrf = self.authenticate()
+        asset_ids = [
+            self.create_asset(cookie, csrf, "PAGE-A"),
+            self.create_asset(cookie, csrf, "PAGE-B"),
+        ]
+        _, part_a, _ = self.request(
+            "POST", "/api/parts",
+            {"sku": "PAGE-PART-A", "name": "Page part A", "quantity_on_hand": 2},
+            cookie, csrf,
+        )
+        _, part_b, _ = self.request(
+            "POST", "/api/parts",
+            {"sku": "PAGE-PART-B", "name": "Page part B", "quantity_on_hand": 2},
+            cookie, csrf,
+        )
+        for asset_id in asset_ids:
+            status, _, _ = self.request(
+                "POST", "/api/work-orders",
+                {"asset_id": asset_id, "kind": "corrective", "description": "Pagination test"},
+                cookie, csrf,
+            )
+            self.assertEqual(status, 201)
+        with app.connect_db(self.db_path) as db:
+            db.execute("UPDATE assets SET active=0 WHERE id=?", (asset_ids[1],))
+
+        pages = [
+            ("/api/assets", "assets", "asset_tag", False),
+            ("/api/work-orders", "work_orders", "id", True),
+            ("/api/parts", "parts", "name", False),
+            ("/api/users", "users", "username", False),
+            ("/api/audit", "events", "id", True),
+        ]
+        for path, key, unique_field, descending in pages:
+            with self.subTest(path=path):
+                first_status, first, _ = self.request("GET", f"{path}?limit=1&offset=0", cookie=cookie)
+                second_status, second, _ = self.request("GET", f"{path}?limit=1&offset=1", cookie=cookie)
+                self.assertEqual(first_status, 200)
+                self.assertEqual(second_status, 200)
+                self.assertEqual(first["pagination"]["limit"], 1)
+                self.assertEqual(first["pagination"]["offset"], 0)
+                self.assertGreater(first["pagination"]["total"], 1)
+                self.assertTrue(first["pagination"]["has_more"])
+                self.assertEqual(second["pagination"]["offset"], 1)
+                if descending:
+                    self.assertGreater(first[key][0][unique_field], second[key][0][unique_field])
+                else:
+                    self.assertLess(first[key][0][unique_field], second[key][0][unique_field])
+
+        default_page = self.request("GET", "/api/assets", cookie=cookie)[1]["pagination"]
+        self.assertEqual(default_page["limit"], app.DEFAULT_PAGE_SIZE)
+        status, active_assets, _ = self.request(
+            "GET", "/api/assets?active=true&limit=100", cookie=cookie
+        )
+        self.assertEqual(status, 200)
+        self.assertNotIn(asset_ids[1], [asset["id"] for asset in active_assets["assets"]])
+        with app.connect_db(self.db_path) as db:
+            active_count = db.execute("SELECT COUNT(*) FROM assets WHERE active=1").fetchone()[0]
+        self.assertEqual(active_assets["pagination"]["total"], active_count)
+        parts_page = self.request("GET", "/api/parts?limit=100", cookie=cookie)[1]["parts"]
+        self.assertIn(part_a["id"], [part["id"] for part in parts_page])
+        self.assertIn(part_b["id"], [part["id"] for part in parts_page])
+
+
+    def test_pagination_rejects_invalid_limits_and_offsets(self):
+        cookie, _ = self.authenticate()
+        for query in ("limit=0", "limit=101", "limit=invalid", "offset=-1", "offset=invalid", "offset=1000001"):
+            with self.subTest(query=query):
+                status, response, _ = self.request("GET", f"/api/assets?{query}", cookie=cookie)
+                self.assertEqual(status, 400)
+                self.assertIn("error", response)
+
+
 if __name__ == "__main__":
     unittest.main()
