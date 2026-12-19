@@ -23,6 +23,9 @@ ROOT = Path(__file__).resolve().parent
 SESSION_COOKIE = "cmms_session"
 CSRF_COOKIE = "cmms_preflight"
 SESSION_SECONDS = 8 * 60 * 60
+DEFAULT_PAGE_SIZE = 50
+MAX_PAGE_SIZE = 100
+MAX_PAGE_OFFSET = 1_000_000
 PASSWORD_ITERATIONS = 600_000
 ROLES = ("administrator", "biomedical_engineer", "technician", "department_head")
 PERMISSIONS = {
@@ -168,6 +171,25 @@ def initialize_database(path: str) -> None:
                 continue
             db.executescript("BEGIN IMMEDIATE;\n" + migration + f"\nPRAGMA user_version = {version};\nCOMMIT;")
             current_version = version
+
+
+def parse_pagination(query: dict[str, list[str]]) -> tuple[int, int]:
+    try:
+        limit = int(query.get("limit", [str(DEFAULT_PAGE_SIZE)])[0])
+        offset = int(query.get("offset", ["0"])[0])
+    except (TypeError, ValueError, IndexError):
+        raise ValueError("limit and offset must be integers") from None
+    if limit < 1 or limit > MAX_PAGE_SIZE:
+        raise ValueError(f"limit must be between 1 and {MAX_PAGE_SIZE}")
+    if offset < 0:
+        raise ValueError("offset must be zero or greater")
+    if offset > MAX_PAGE_OFFSET:
+        raise ValueError(f"offset must not exceed {MAX_PAGE_OFFSET}")
+    return limit, offset
+
+
+def pagination_metadata(limit: int, offset: int, total: int) -> dict[str, int | bool]:
+    return {"limit": limit, "offset": offset, "total": total, "has_more": offset + limit < total}
 
 
 def hash_session_id(session_id: str) -> str:
@@ -378,19 +400,33 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                 elif path == "/api/assets":
                     _, user = self.require_session("assets:read")
                     query = parse_qs(urlparse(self.path).query)
-                    with connect_db(db_path) as db:
-                        if user["role"] == "administrator":
-                            rows = db.execute("SELECT * FROM assets ORDER BY asset_tag").fetchall()
-                        else:
-                            rows = db.execute("SELECT * FROM assets WHERE department=? ORDER BY asset_tag", (user["department"],)).fetchall()
-                    assets = [dict(row) for row in rows]
+                    limit, offset = parse_pagination(query)
+                    filters: list[str] = []
+                    params: list[object] = []
+                    if user["role"] != "administrator":
+                        filters.append("department=?")
+                        params.append(user["department"])
                     if query.get("active") == ["true"]:
-                        assets = [asset for asset in assets if asset["active"]]
-                    self.send_json(200, {"assets": assets})
+                        filters.append("active=1")
+                    where = " WHERE " + " AND ".join(filters) if filters else ""
+                    with connect_db(db_path) as db:
+                        total = db.execute(f"SELECT COUNT(*) FROM assets{where}", params).fetchone()[0]
+                        active_where = " WHERE active=1" if not params else " WHERE department=? AND active=1"
+                        active_params = [] if not params else [user["department"]]
+                        active_total = db.execute(f"SELECT COUNT(*) FROM assets{active_where}", active_params).fetchone()[0]
+                        rows = db.execute(
+                            f"SELECT * FROM assets{where} ORDER BY asset_tag LIMIT ? OFFSET ?",
+                            [*params, limit, offset],
+                        ).fetchall()
+                    self.send_json(200, {
+                        "assets": [dict(row) for row in rows],
+                        "active_total": active_total,
+                        "pagination": pagination_metadata(limit, offset, total),
+                    })
                 elif path == "/api/work-orders":
                     _, user = self.require_session("work_orders:read")
                     query = parse_qs(urlparse(self.path).query)
-                    sql = "SELECT w.*, a.asset_tag, a.name AS asset_name FROM work_orders w JOIN assets a ON a.id=w.asset_id"
+                    limit, offset = parse_pagination(query)
                     filters: list[str] = []
                     params: list[object] = []
                     if user["role"] != "administrator":
@@ -399,43 +435,62 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                     if query.get("asset_id"):
                         filters.append("w.asset_id=?")
                         params.append(query["asset_id"][0])
-                    if filters:
-                        sql += " WHERE " + " AND ".join(filters)
-                    sql += " ORDER BY w.created_at DESC"
+                    where = " WHERE " + " AND ".join(filters) if filters else ""
+                    base_sql = " FROM work_orders w JOIN assets a ON a.id=w.asset_id"
                     with connect_db(db_path) as db:
-                        rows = db.execute(sql, params).fetchall()
-                        if user["role"] == "administrator":
+                        total = db.execute("SELECT COUNT(*)" + base_sql + where, params).fetchone()[0]
+                        open_total = db.execute(
+                            "SELECT COUNT(*)" + base_sql + where + (" AND " if where else " WHERE ") + "w.status IN ('open','in_progress')",
+                            params,
+                        ).fetchone()[0]
+                        rows = db.execute(
+                            "SELECT w.*, a.asset_tag, a.name AS asset_name" + base_sql + where +
+                            " ORDER BY w.created_at DESC, w.id DESC LIMIT ? OFFSET ?",
+                            [*params, limit, offset],
+                        ).fetchall()
+                        order_ids = [row["id"] for row in rows]
+                        if order_ids:
+                            placeholders = ",".join("?" for _ in order_ids)
                             parts = db.execute(
-                                """SELECT wp.work_order_id, p.sku, p.name, wp.quantity
-                                   FROM work_order_parts wp
-                                   JOIN parts p ON p.id=wp.part_id
-                                   JOIN work_orders w ON w.id=wp.work_order_id
-                                   JOIN assets a ON a.id=w.asset_id
-                                   WHERE p.department=a.department"""
+                                f"""SELECT wp.work_order_id, p.sku, p.name, wp.quantity
+                                    FROM work_order_parts wp JOIN parts p ON p.id=wp.part_id
+                                    JOIN work_orders w ON w.id=wp.work_order_id
+                                    JOIN assets a ON a.id=w.asset_id
+                                    WHERE wp.work_order_id IN ({placeholders}) AND p.department=a.department""",
+                                order_ids,
                             ).fetchall()
                         else:
-                            parts = db.execute(
-                                """SELECT wp.work_order_id, p.sku, p.name, wp.quantity
-                                   FROM work_order_parts wp
-                                   JOIN parts p ON p.id=wp.part_id
-                                   JOIN work_orders w ON w.id=wp.work_order_id
-                                   JOIN assets a ON a.id=w.asset_id
-                                   WHERE a.department=? AND p.department=a.department""",
-                                (user["department"],),
-                            ).fetchall()
+                            parts = []
                     by_order: dict[int, list[dict]] = {}
                     for part in parts:
                         by_order.setdefault(part["work_order_id"], []).append({"sku": part["sku"], "name": part["name"], "quantity": part["quantity"]})
                     orders = [dict(row) | {"parts_used": by_order.get(row["id"], [])} for row in rows]
-                    self.send_json(200, {"work_orders": orders})
+                    self.send_json(200, {
+                        "work_orders": orders,
+                        "open_total": open_total,
+                        "pagination": pagination_metadata(limit, offset, total),
+                    })
                 elif path == "/api/parts":
                     _, user = self.require_session("parts:read")
+                    query = parse_qs(urlparse(self.path).query)
+                    limit, offset = parse_pagination(query)
+                    where = "" if user["role"] == "administrator" else " WHERE department=?"
+                    params = [] if user["role"] == "administrator" else [user["department"]]
                     with connect_db(db_path) as db:
-                        if user["role"] == "administrator":
-                            rows = db.execute("SELECT * FROM parts ORDER BY name").fetchall()
-                        else:
-                            rows = db.execute("SELECT * FROM parts WHERE department=? ORDER BY name", (user["department"],)).fetchall()
-                    self.send_json(200, {"parts": [dict(row) for row in rows]})
+                        total = db.execute(f"SELECT COUNT(*) FROM parts{where}", params).fetchone()[0]
+                        low_stock_total = db.execute(
+                            f"SELECT COUNT(*) FROM parts{where}{' AND ' if where else ' WHERE '}quantity_on_hand<=minimum_quantity",
+                            params,
+                        ).fetchone()[0]
+                        rows = db.execute(
+                            f"SELECT * FROM parts{where} ORDER BY name, id LIMIT ? OFFSET ?",
+                            [*params, limit, offset],
+                        ).fetchall()
+                    self.send_json(200, {
+                        "parts": [dict(row) for row in rows],
+                        "low_stock_total": low_stock_total,
+                        "pagination": pagination_metadata(limit, offset, total),
+                    })
                 elif path == "/api/reports":
                     _, user = self.require_session("reports:read")
                     with connect_db(db_path) as db:
@@ -571,20 +626,31 @@ def create_server(db_path: str, secret_key: bytes, cookie_secure: bool = False, 
                         "scope": "maintenance prioritization only; not a clinical or safety certification",
                     })
                 elif path == "/api/audit":
-                    self.require_session()
                     _, user = self.require_session()
                     if user["role"] != "administrator":
                         raise PermissionError("Insufficient role permissions")
+                    query = parse_qs(urlparse(self.path).query)
+                    limit, offset = parse_pagination(query)
                     with connect_db(db_path) as db:
-                        rows = db.execute("SELECT id, actor, action, entity, entity_id, detail, created_at FROM audit_log ORDER BY id DESC LIMIT 200").fetchall()
-                    self.send_json(200, {"events": [dict(row) for row in rows]})
+                        total = db.execute("SELECT COUNT(*) FROM audit_log").fetchone()[0]
+                        rows = db.execute(
+                            "SELECT id, actor, action, entity, entity_id, detail, created_at FROM audit_log ORDER BY id DESC LIMIT ? OFFSET ?",
+                            (limit, offset),
+                        ).fetchall()
+                    self.send_json(200, {"events": [dict(row) for row in rows], "pagination": pagination_metadata(limit, offset, total)})
                 elif path == "/api/users":
                     _, user = self.require_session()
                     if user["role"] != "administrator":
                         raise PermissionError("Only administrators can list users")
+                    query = parse_qs(urlparse(self.path).query)
+                    limit, offset = parse_pagination(query)
                     with connect_db(db_path) as db:
-                        rows = db.execute("SELECT username, role, department, created_at FROM users ORDER BY username").fetchall()
-                    self.send_json(200, {"users": [dict(row) for row in rows]})
+                        total = db.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+                        rows = db.execute(
+                            "SELECT username, role, department, created_at FROM users ORDER BY username LIMIT ? OFFSET ?",
+                            (limit, offset),
+                        ).fetchall()
+                    self.send_json(200, {"users": [dict(row) for row in rows], "pagination": pagination_metadata(limit, offset, total)})
                 else:
                     self.send_json(404, {"error": "Not found"})
             except Exception as error:
